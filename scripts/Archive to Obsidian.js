@@ -16,7 +16,8 @@ const CONFIG = {
   attachmentsFolder: "Attachments",
   embedAttachments: true,
   notifyOnSuccess: true,
-  notificationDelay: 3, // Seconds; 0 for immediate delivery.
+  openNoteShortcut: "Open Obsidian Note",
+  notificationDelay: 0, // Seconds; 0 for immediate delivery.
   debug: false,
 };
 
@@ -380,10 +381,19 @@ async function main() {
 
   if (CONFIG.notifyOnSuccess) {
     try {
-      const obsidianURL = "obsidian://open?path=" +
-        encodeURIComponent(notePath);
+      const vaultName = fm.fileName(vault, true);
+      const relativePath = notePath.slice(vault.length + 1);
+      const obsidianURL = "obsidian://open?vault=" +
+        encodeURIComponent(vaultName) + "&file=" +
+        encodeURIComponent(relativePath);
+      // Wake Obsidian before resolving the note in its file index.
+      const launcherURL = CONFIG.openNoteShortcut
+        ? "shortcuts://run-shortcut?name=" +
+          encodeURIComponent(CONFIG.openNoteShortcut) +
+          "&input=text&text=" + encodeURIComponent(obsidianURL)
+        : obsidianURL;
       await notify(
-        "Archived in Obsidian", noteName, obsidianURL,
+        "Archived in Obsidian", noteName, launcherURL,
         CONFIG.notificationDelay
       );
     } catch (error) {

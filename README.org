@@ -30,9 +30,11 @@ This widget uses the Netlify =/api/v1/<account>/builds/status= endpoint and requ
 
 * Archive to Obsidian
 
-Archive shared files, images, URLs and text into an Obsidian vault with date-prefixed notes, Created and Updated properties, and relative Markdown attachment links. Tap the success notification to open the archived note in Obsidian. Success notifications are delayed by three seconds (configurable via =notificationDelay=, in seconds) to give Obsidian time to recognize the new note. Error and debug notifications remain immediate.
+Archive shared files, images, URLs and text into an Obsidian vault with date-prefixed notes, Created and Updated properties, and relative Markdown attachment links. Tap the success notification to open the archived note in Obsidian. Success notifications are immediate by default (=notificationDelay=, in seconds, can override this). Error and debug notifications remain immediate.
 
-Create a Scriptable File Bookmark named =ObsidianVault= pointing to the vault root. Edit =CONFIG= in [[file:scripts/Archive%20to%20Obsidian.js][Archive to Obsidian.js]] to customize folders and notifications. The success notification uses the absolute note path in the Obsidian URI.
+Create a Scriptable File Bookmark named =ObsidianVault= pointing to the vault root. Edit =CONFIG= in [[file:scripts/Archive%20to%20Obsidian.js][Archive to Obsidian.js]] to customize folders and notifications. The notification passes a vault-relative Obsidian URI to the shortcut named by =openNoteShortcut= (default =Open Obsidian Note=). The vault directory name must match its registered Obsidian name. Set =openNoteShortcut= to an empty string to use the direct Obsidian URI instead.
+
+Create a shortcut named =Open Obsidian Note= with three actions: Open App (Obsidian), Wait (2 seconds), and Open URLs (Shortcut Input). It receives the URI as text. The wait lets Obsidian refresh its file index after returning to the foreground. This is separate from the archive dispatcher.
 
 Use Scriptable's Run Script share action, or a Shortcuts dispatcher that routes URLs (including Safari webpages), text, and files/images to the corresponding typed Run Script input. Enable Open When Run for the title prompt and bookmark access. No Obsidian plugin is required.
 
