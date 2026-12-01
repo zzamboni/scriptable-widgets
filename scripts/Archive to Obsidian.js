@@ -16,6 +16,7 @@ const CONFIG = {
   attachmentsFolder: "Attachments",
   embedAttachments: true,
   notifyOnSuccess: true,
+  notificationDelay: 3, // Seconds; 0 for immediate delivery.
   debug: false,
 };
 
@@ -24,11 +25,14 @@ let stage = "Initialization";
 
 // --- Utility functions ---
 
-async function notify(title, body, openURL = null) {
+async function notify(title, body, openURL = null, delay = 0) {
   const notification = new Notification();
   notification.title = title;
   notification.body = String(body);
   if (openURL) notification.openURL = openURL;
+  if (delay > 0) {
+    notification.setTriggerDate(new Date(Date.now() + delay * 1000));
+  }
   await notification.schedule();
 }
 
@@ -381,7 +385,10 @@ async function main() {
       const obsidianURL = "obsidian://open?vault=" +
         encodeURIComponent(vaultName) + "&file=" +
         encodeURIComponent(relativePath);
-      await notify("Archived in Obsidian", noteName, obsidianURL);
+      await notify(
+        "Archived in Obsidian", noteName, obsidianURL,
+        CONFIG.notificationDelay
+      );
     } catch (error) {
       console.log(String(error));
     }

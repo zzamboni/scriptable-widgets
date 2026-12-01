@@ -30,7 +30,7 @@ This widget uses the Netlify =/api/v1/<account>/builds/status= endpoint and requ
 
 * Archive to Obsidian
 
-Archive shared files, images, URLs and text into an Obsidian vault with date-prefixed notes, Created and Updated properties, and relative Markdown attachment links. Tap the success notification to open the archived note in Obsidian.
+Archive shared files, images, URLs and text into an Obsidian vault with date-prefixed notes, Created and Updated properties, and relative Markdown attachment links. Tap the success notification to open the archived note in Obsidian. Success notifications are delayed by three seconds (configurable via =notificationDelay=, in seconds) to give Obsidian time to recognize the new note. Error and debug notifications remain immediate.
 
 Create a Scriptable File Bookmark named =ObsidianVault= pointing to the vault root. Edit =CONFIG= in [[file:scripts/Archive%20to%20Obsidian.js][Archive to Obsidian.js]] to customize folders and notifications. The vault directory name must match its registered Obsidian name.
 
