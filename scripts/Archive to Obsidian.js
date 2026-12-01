@@ -380,11 +380,8 @@ async function main() {
 
   if (CONFIG.notifyOnSuccess) {
     try {
-      const vaultName = fm.fileName(vault, true);
-      const relativePath = notePath.slice(vault.length + 1);
-      const obsidianURL = "obsidian://open?vault=" +
-        encodeURIComponent(vaultName) + "&file=" +
-        encodeURIComponent(relativePath);
+      const obsidianURL = "obsidian://open?path=" +
+        encodeURIComponent(notePath);
       await notify(
         "Archived in Obsidian", noteName, obsidianURL,
         CONFIG.notificationDelay
