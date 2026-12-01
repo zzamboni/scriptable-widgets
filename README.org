@@ -1,6 +1,6 @@
 #+TITLE: Scriptable Widgets
 
-A collection of iOS widgets for [[https://scriptable.app/][Scriptable]], with a small synchronization script for managing them from a Git repository. The widgets share a dark teal visual style and keep their last successful data locally for offline use.
+A collection of iOS widgets and utilities for [[https://scriptable.app/][Scriptable]], with a small synchronization script for managing them from a Git repository. The widgets share a dark teal visual style and keep their last successful data locally for offline use.
 
 * Blog Publishing Tracker
 
@@ -28,23 +28,32 @@ Monitor build minutes used, allowance remaining, billing-period reset and usage 
 
 This widget uses the Netlify =/api/v1/<account>/builds/status= endpoint and requires a plan that exposes build-minute allowance data.
 
+* Archive to Obsidian
+
+Archive shared files, images, URLs and text into an Obsidian vault with date-prefixed notes, Created and Updated properties, and relative Markdown attachment links. Tap the success notification to open the archived note in Obsidian.
+
+Create a Scriptable File Bookmark named =ObsidianVault= pointing to the vault root. Edit =CONFIG= in [[file:scripts/Archive%20to%20Obsidian.js][Archive to Obsidian.js]] to customize folders and notifications. The vault directory name must match its registered Obsidian name.
+
+Use Scriptable's Run Script share action, or a Shortcuts dispatcher that routes URLs (including Safari webpages), text, and files/images to the corresponding typed Run Script input. Enable Open When Run for the title prompt and bookmark access. No Obsidian plugin is required.
+
 * Installation
 
 Download the packaged script on your iPhone and open or share it with Scriptable:
 
 - [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/widgets/Blog%20Publishing%20Tracker.scriptable][Blog Publishing Tracker]]
 - [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/widgets/Netlify%20usage.scriptable][Netlify usage]]
+- [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/scripts/Archive%20to%20Obsidian.scriptable][Archive to Obsidian]]
 - [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/Sync%20Widgets.scriptable][Sync Widgets]]
 
 Alternatively, install from JavaScript source:
 
 1. Install Scriptable on your iPhone.
 2. Create a script with the same name as the desired JavaScript file (without the =.js= extension), paste its contents, and run it once. Alternatively, copy the JavaScript file into the Scriptable scripts folder.
-3. Add a Scriptable home-screen widget in a supported size and select the script.
+3. For widgets, add a Scriptable home-screen widget in a supported size and select the script.
 
 * Synchronizing from GitHub
 
-Install [[file:Sync%20Widgets.js][Sync Widgets.js]] once using the same procedure. Set =useICloud= to match where Scriptable stores your scripts. The default is iCloud. Run the sync script inside Scriptable to download the two widget files from the public repository's main branch. Existing files are overwritten only when different, with the previous version saved under =Widget Backups= as a =.bak= file. The sync script does not update itself or delete files. Existing widget assignments should remain intact if filenames match.
+Install [[file:Sync%20Widgets.js][Sync Widgets.js]] once using the same procedure. Set =useICloud= to match where Scriptable stores your scripts. The default is iCloud. Run the sync script inside Scriptable to download the widget and utility files from the public repository's main branch. Existing files are overwritten only when different, with the previous version saved under =Widget Backups= as a =.bak= file. The sync script does not update itself or delete files. Existing widget assignments should remain intact if filenames match.
 
 On your laptop, clone the repository, edit the scripts in your preferred editor, commit and push, then run Sync Widgets on your phone. Local edits on the phone will be overwritten by the repository version; make configuration changes in your own trusted repository or branch. The Netlify Keychain entries are not changed by synchronization.
 
@@ -52,6 +61,6 @@ Only synchronize from a repository and branch you trust: downloaded JavaScript w
 
 * Generating installation packages
 
-The JavaScript files are canonical. The generator reads the native =icon-color= and =icon-glyph= header comments (defaulting to =blue= and =magic=), derives the name from the filename, and preserves the entire source. Other metadata defaults to =always_run_in_app: false= and an empty =share_sheet_inputs= array.
+The JavaScript files are canonical. The generator reads the native =icon-color= and =icon-glyph= header comments (defaulting to =blue= and =magic=), derives the name from the filename, and preserves the entire source. The generator also reads =share-sheet-inputs= when present; otherwise the array is empty. =always_run_in_app= defaults to false.
 
 Run =mise run export= (or =python3 tools/export-scriptable.py=) after editing scripts, and commit the generated =.scriptable= files alongside the sources. Run =mise run check= to detect stale packages; GitHub Actions performs the same check. The sync utility continues to download JavaScript directly.

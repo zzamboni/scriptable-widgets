@@ -7,7 +7,7 @@ const SETTINGS = {
   repository: "scriptable-widgets",
   branch: "main",
   useICloud: true,
-  scripts: ["Blog Publishing Tracker.js", "Netlify usage.js"]
+  scripts: ["widgets/Blog Publishing Tracker.js", "widgets/Netlify usage.js", "scripts/Archive to Obsidian.js"]
 };
 
 const fm = SETTINGS.useICloud ? FileManager.iCloud() : FileManager.local();
@@ -50,12 +50,13 @@ try {
   return;
 }
 
-const baseURL = `https://raw.githubusercontent.com/${SETTINGS.owner}/${SETTINGS.repository}/${commit}/widgets/`;
+const baseURL = `https://raw.githubusercontent.com/${SETTINGS.owner}/${SETTINGS.repository}/${commit}/`;
 
-for (const name of SETTINGS.scripts) {
+for (const sourcePath of SETTINGS.scripts) {
+  const name = sourcePath.split("/").pop();
   try {
     const path = fm.joinPath(directory, name);
-    const request = new Request(baseURL + encodeURIComponent(name));
+    const request = new Request(baseURL + sourcePath.split("/").map(encodeURIComponent).join("/"));
     request.timeoutInterval = 20;
     const code = await request.loadString();
     if (request.response.statusCode !== 200) {

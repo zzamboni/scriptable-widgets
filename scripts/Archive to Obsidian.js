@@ -1,0 +1,409 @@
+// Variables used by Scriptable.
+// These must be at the very top of the file. Do not edit.
+// icon-color: deep-blue; icon-glyph: sf:brain.head.profile;
+// share-sheet-inputs: plain-text, image, url, file-url;
+
+/**
+ * Archive in Obsidian
+ *
+ * Archive files, images, URLs and text directly
+ * from the iOS Share Sheet into an Obsidian vault.
+ */
+
+const CONFIG = {
+  bookmark: "ObsidianVault",
+  notesFolder: "Document Archive",
+  attachmentsFolder: "Attachments",
+  embedAttachments: true,
+  notifyOnSuccess: true,
+  debug: false,
+};
+
+const fm = FileManager.local();
+let stage = "Initialization";
+
+// --- Utility functions ---
+
+async function notify(title, body, openURL = null) {
+  const notification = new Notification();
+  notification.title = title;
+  notification.body = String(body);
+  if (openURL) notification.openURL = openURL;
+  await notification.schedule();
+}
+
+async function debug(message) {
+  stage = message;
+  console.log(message);
+
+  if (CONFIG.debug) {
+    try {
+      await notify("Archive Debug", message);
+    } catch (e) {
+      console.log("Notification failed: " + e);
+    }
+  }
+}
+
+function timestamp(date = new Date()) {
+  const pad = n => String(n).padStart(2, "0");
+  return (
+    `${date.getFullYear()}-` +
+    `${pad(date.getMonth() + 1)}-` +
+    `${pad(date.getDate())}T` +
+    `${pad(date.getHours())}:` +
+    `${pad(date.getMinutes())}:` +
+    `${pad(date.getSeconds())}`
+  );
+}
+
+function sanitize(name) {
+  return name
+    .replace(/[\\/:*?"<>|#^\[\]\x00-\x1f]/g, "-")
+    .replace(/\s+/g, " ")
+    .replace(/^[.]+|[. ]+$/g, "")
+    .trim() || "Untitled";
+}
+
+function splitFilename(name) {
+  const dot = name.lastIndexOf(".");
+  return dot > 0
+    ? [name.slice(0, dot), name.slice(dot)]
+    : [name, ""];
+}
+
+function uniquePath(folder, filename) {
+  const [base, ext] = splitFilename(filename);
+  let path = fm.joinPath(folder, filename);
+  let n = 2;
+
+  while (fm.fileExists(path)) {
+    path = fm.joinPath(
+      folder, `${base} (${n++})${ext}`
+    );
+  }
+
+  return path;
+}
+
+function ensureFolder(path) {
+  if (!fm.fileExists(path)) {
+    fm.createDirectory(path, true);
+  }
+}
+
+function encodePath(path) {
+  return path.split("/")
+    .map(encodeURIComponent)
+    .join("/")
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29");
+}
+
+function attachmentLink(filename) {
+  const embeddable =
+    /\.(pdf|png|jpe?g|gif|webp|svg|bmp|avif|mp3|wav|m4a|mp4|webm|mov|ogg|flac)$/i
+      .test(filename);
+
+  const prefix =
+    CONFIG.embedAttachments && embeddable
+      ? "!" : "";
+
+  const path = encodePath(
+    `../${CONFIG.attachmentsFolder}/${filename}`
+  );
+
+  const label = filename.replace(/[\[\]]/g, "");
+
+  return `${prefix}[${label}](${path})`;
+}
+
+async function promptTitle(defaultTitle) {
+  await debug("5a. Creating title alert");
+
+  const alert = new Alert();
+  alert.title = "Archive in Obsidian";
+  alert.message = "Enter a title for the note.";
+  alert.addTextField("Title", defaultTitle);
+  alert.addAction("Archive");
+  alert.addCancelAction("Cancel");
+
+  await debug("5b. Presenting title alert");
+
+  const result = await alert.presentAlert();
+
+  await debug("5c. Alert returned: " + result);
+
+  if (result === -1) {
+    return null;
+  }
+
+  return sanitize(alert.textFieldValue(0));
+}
+
+// --- Main ---
+
+async function main() {
+  await debug("1. Main started");
+
+  await debug(
+    "1a. Execution context\n" +
+    `In app: ${config.runsInApp}\n` +
+    `In extension: ${config.runsInActionExtension}`
+  );
+
+  if (!fm.bookmarkExists(CONFIG.bookmark)) {
+    throw new Error(
+      `Missing file bookmark: ${CONFIG.bookmark}`
+    );
+  }
+
+  await debug("2. Bookmark exists");
+
+  const vault = fm.bookmarkedPath(CONFIG.bookmark);
+
+  await debug("3. Vault resolved:\n" + vault);
+
+  const notesDir = fm.joinPath(
+    vault, CONFIG.notesFolder
+  );
+
+  const attachmentsDir = fm.joinPath(
+    vault, CONFIG.attachmentsFolder
+  );
+
+  const files = args.fileURLs || [];
+  const urls = args.urls || [];
+  const texts = args.plainTexts || [];
+
+  // Avoid saving images twice when iOS supplies
+  // both a file URL and an image representation.
+  const images = files.length
+    ? [] : (args.images || []);
+
+  await debug(
+    `4. Inputs received:\n` +
+    `Files: ${files.length}\n` +
+    `Images: ${images.length}\n` +
+    `URLs: ${urls.length}\n` +
+    `Texts: ${texts.length}`
+  );
+
+  if (
+    !files.length && !images.length &&
+    !urls.length && !texts.length
+  ) {
+    throw new Error(
+      "No content received. Run this script " +
+      "from the iOS Share Sheet."
+    );
+  }
+
+  const now = timestamp();
+  const date = now.slice(0, 10);
+
+  // Suggest a title based on shared content.
+  let defaultTitle = "Untitled";
+
+  if (files.length) {
+    await debug(
+      "4a. First shared file:\n" + files[0]
+    );
+
+    const filename = fm.fileName(files[0], true);
+
+    await debug(
+      "4b. Extracted filename: " + filename
+    );
+
+    defaultTitle = splitFilename(filename)[0];
+
+  } else if (images.length) {
+    defaultTitle = "Image";
+
+  } else if (urls.length) {
+    defaultTitle = urls[0]
+      .replace(/^https?:\/\//, "")
+      .split("/")[0];
+
+  } else if (texts.length) {
+    defaultTitle = texts[0]
+      .split("\n")[0]
+      .slice(0, 80);
+  }
+
+  await debug("5. Default title: " + defaultTitle);
+
+  const title = await promptTitle(defaultTitle);
+
+  await debug("6. Title received: " + title);
+
+  if (title === null) {
+    await debug("6a. Cancelled by user");
+    return;
+  }
+
+  await debug("6b. Ensuring notes directory");
+
+  ensureFolder(notesDir);
+
+  await debug("6c. Ensuring attachments directory");
+
+  ensureFolder(attachmentsDir);
+
+  const notePath = uniquePath(
+    notesDir, `${date} ${title}.md`
+  );
+
+  const noteName = fm.fileName(notePath, false);
+
+  await debug("6d. Note path:\n" + notePath);
+
+  const createdFiles = [];
+  const links = [];
+
+  try {
+    // Preserve shared files in original format.
+    for (const source of files) {
+      await debug(
+        "7a. Processing source:\n" + source
+      );
+
+      const original = fm.fileName(source, true);
+
+      await debug(
+        "7b. Original filename: " + original
+      );
+
+      const destination = uniquePath(
+        attachmentsDir,
+        `${noteName} - ${sanitize(original)}`
+      );
+
+      await debug(
+        "7c. Source exists: " +
+        fm.fileExists(source)
+      );
+
+      await debug(
+        "7d. Copying file to:\n" + destination
+      );
+
+      fm.copy(source, destination);
+      createdFiles.push(destination);
+
+      await debug("7e. File copied successfully");
+
+      links.push(
+        attachmentLink(
+          fm.fileName(destination, true)
+        )
+      );
+
+      await debug("7f. Attachment link generated");
+    }
+
+    // Handle images shared without a file URL.
+    for (let i = 0; i < images.length; i++) {
+      const destination = uniquePath(
+        attachmentsDir,
+        `${noteName} - Image ${i + 1}.png`
+      );
+
+      await debug(
+        "7g. Writing image to:\n" + destination
+      );
+
+      fm.writeImage(destination, images[i]);
+      createdFiles.push(destination);
+
+      await debug("7h. Image written successfully");
+
+      links.push(
+        attachmentLink(
+          fm.fileName(destination, true)
+        )
+      );
+    }
+
+    // Build Markdown note.
+    await debug("8. Building Markdown note");
+
+    const sections = [
+      "---",
+      `Created: ${now}`,
+      `Updated: ${now}`,
+      "---",
+      "",
+    ];
+
+    if (urls.length) {
+      sections.push(
+        ...urls.map(url => `<${url}>`), ""
+      );
+    }
+
+    if (texts.length) {
+      sections.push(texts.join("\n\n"), "");
+    }
+
+    if (links.length) {
+      sections.push(links.join("\n\n"), "");
+    }
+
+    await debug(
+      "8a. Writing note:\n" + notePath
+    );
+
+    fm.writeString(notePath, sections.join("\n"));
+
+    await debug("8b. Note written successfully");
+
+  } catch (error) {
+    // Roll back copied attachments on failure.
+    console.error("Rolling back attachments");
+
+    for (const path of createdFiles) {
+      try {
+        fm.remove(path);
+      } catch (cleanupError) {
+        console.error(String(cleanupError));
+      }
+    }
+
+    throw error;
+  }
+
+  if (CONFIG.notifyOnSuccess) {
+    try {
+      const vaultName = fm.fileName(vault, true);
+      const relativePath = notePath.slice(vault.length + 1);
+      const obsidianURL = "obsidian://open?vault=" +
+        encodeURIComponent(vaultName) + "&file=" +
+        encodeURIComponent(relativePath);
+      await notify("Archived in Obsidian", noteName, obsidianURL);
+    } catch (error) {
+      console.log(String(error));
+    }
+  }
+}
+
+// --- Entry point ---
+
+try {
+  await debug("0. Script entered");
+  await main();
+  await debug("9. Main completed");
+
+} catch (error) {
+  const message =
+    `Failed at: ${stage}\n\n` +
+    String(error) + "\n\n" +
+    (error.stack || "");
+
+  console.error(message);
+
+  await notify("Archive FAILED", message);
+}
+
+Script.complete();

@@ -24,13 +24,21 @@ def package(source, name):
             if not match or match[1] in metadata:
                 raise ValueError(f"Invalid or duplicate metadata: {field}")
             metadata[match[1]] = match[2]
+    inputs = []
+    for line in source.splitlines():
+        if not line.strip():
+            continue
+        if not line.startswith("//"):
+            break
+        if line.startswith("// share-sheet-inputs:"):
+            inputs = [item.strip() for item in line.split(":", 1)[1].rstrip(";").split(",") if item.strip()]
     icons = DEFAULTS | metadata
     return {
         "always_run_in_app": False,
         "icon": {"color": icons["icon-color"], "glyph": icons["icon-glyph"]},
         "name": name,
         "script": source,
-        "share_sheet_inputs": [],
+        "share_sheet_inputs": inputs,
     }
 
 
@@ -38,7 +46,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Fail if packages are stale")
     args = parser.parse_args()
-    sources = sorted((ROOT / "widgets").glob("*.js")) + [ROOT / "Sync Widgets.js"]
+    sources = sorted((ROOT / "widgets").glob("*.js")) + sorted((ROOT / "scripts").glob("*.js")) + [ROOT / "Sync Widgets.js"]
     stale = []
     for path in sources:
         source = path.read_bytes().decode("utf-8")
