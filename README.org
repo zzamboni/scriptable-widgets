@@ -1,6 +1,6 @@
 #+TITLE: Scriptable Widgets
 
-A collection of iOS widgets and utilities for [[https://scriptable.app/][Scriptable]], with a small synchronization script for managing them from a Git repository. The widgets share a dark teal visual style and keep their last successful data locally for offline use.
+A collection of iOS widgets and utilities for [[https://scriptable.app/][Scriptable]], with a small synchronization script for managing them from a Git repository. The publishing widget uses a dark teal palette, while the Netlify widget uses a white and blue palette. Both keep their last successful data locally for offline use.
 
 * Blog Publishing Tracker
 

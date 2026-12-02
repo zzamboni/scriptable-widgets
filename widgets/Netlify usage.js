@@ -25,14 +25,14 @@ const SETTINGS = {
 };
 
 const COLORS = {
-  background: "#101D26",
-  backgroundEnd: "#172C36",
-  accent: "#32D6C5",
-  primary: "#FFFFFF",
-  secondary: "#A2B5BF",
-  track: "#30414B",
-  warning: "#FFBE55",
-  critical: "#FF6464"
+  background: "#FFFFFF",
+  backgroundEnd: "#FFFFFF",
+  accent: "#0088FF",
+  primary: "#000000",
+  secondary: "#606060",
+  track: "#EBEBEB",
+  warning: "#FF9500",
+  critical: "#FF3B30"
 };
 
 // ── Configuration and credentials ────────────
