@@ -65,6 +65,8 @@ function timestamp(date = new Date()) {
 // Repair UTF-8 filenames misread as Latin-1 or Windows-1252.
 // Decode only complete, valid multi-byte sequences.
 function repairFilename(name) {
+  // Compose decomposed Unicode before interpreting mojibake bytes.
+  name = name.normalize("NFC");
   const cp1252 = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
   const byte = ch => {
     const n = ch.charCodeAt(0);
