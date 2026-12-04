@@ -62,6 +62,39 @@ function timestamp(date = new Date()) {
   );
 }
 
+// Repair UTF-8 filenames misread as Latin-1 or Windows-1252.
+// Decode only complete, valid multi-byte sequences.
+function repairFilename(name) {
+  const cp1252 = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
+  const byte = ch => {
+    const n = ch.charCodeAt(0);
+    const i = cp1252.indexOf(ch);
+    return n <= 255 ? n : i >= 0 ? i + 128 : -1;
+  };
+  let result = "";
+  for (let i = 0; i < name.length;) {
+    const first = byte(name[i]);
+    const length = first >= 194 && first <= 223 ? 2 :
+      first >= 224 && first <= 239 ? 3 :
+      first >= 240 && first <= 244 ? 4 : 0;
+    if (length && i + length <= name.length) {
+      const bytes = name.slice(i, i + length).split("").map(byte);
+      if (bytes.slice(1).every(b => b >= 128 && b <= 191)) {
+        try {
+          result += decodeURIComponent(bytes.map(b =>
+            "%" + b.toString(16).padStart(2, "0")).join(""));
+          i += length;
+          continue;
+        } catch (_) {
+          // Invalid UTF-8: preserve the original characters.
+        }
+      }
+    }
+    result += name[i++];
+  }
+  return result;
+}
+
 function sanitize(name) {
   return name
     .replace(/[\\/:*?"<>|#^\[\]\x00-\x1f]/g, "-")
@@ -215,7 +248,7 @@ async function main() {
       "4a. First shared file:\n" + files[0]
     );
 
-    const filename = fm.fileName(files[0], true);
+    const filename = repairFilename(fm.fileName(files[0], true));
 
     await debug(
       "4b. Extracted filename: " + filename
@@ -274,7 +307,7 @@ async function main() {
         "7a. Processing source:\n" + source
       );
 
-      const original = fm.fileName(source, true);
+      const original = repairFilename(fm.fileName(source, true));
 
       await debug(
         "7b. Original filename: " + original
