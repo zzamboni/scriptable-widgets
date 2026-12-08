@@ -105,6 +105,30 @@ function sanitize(name) {
     .trim() || "Untitled";
 }
 
+// Keep Unicode in note titles, but use portable ASCII attachment names.
+// Decompose accents, transliterate common Latin letters that do not
+// decompose, and replace remaining non-ASCII characters with a separator.
+function asciiAttachmentName(name) {
+  const letters = {
+    "ß": "ss", "ẞ": "SS", "æ": "ae", "Æ": "AE",
+    "œ": "oe", "Œ": "OE", "ø": "o", "Ø": "O",
+    "ł": "l", "Ł": "L", "đ": "d", "Đ": "D",
+    "ð": "d", "Ð": "D", "þ": "th", "Þ": "TH",
+    "ı": "i", "ħ": "h", "Ħ": "H"
+  };
+  return sanitize(name.normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[ßẞæÆœŒøØłŁđĐðÐþÞıħĦ]/g, ch => letters[ch])
+    .replace(/[^\x20-\x7e]+/g, "-"));
+}
+
+// Shortcuts assigns scanned clipboard files a generated name such as
+// "Clipboard 8 Dec 2026 at 15.35.pdf". Only rename this dated prefix.
+function sharedFilename(source) {
+  return repairFilename(fm.fileName(source, true))
+    .replace(/^Clipboard(?=\s+\d)/, "Scan");
+}
+
 function splitFilename(name) {
   const dot = name.lastIndexOf(".");
   return dot > 0
@@ -250,7 +274,7 @@ async function main() {
       "4a. First shared file:\n" + files[0]
     );
 
-    const filename = repairFilename(fm.fileName(files[0], true));
+    const filename = sharedFilename(files[0]);
 
     await debug(
       "4b. Extracted filename: " + filename
@@ -309,7 +333,7 @@ async function main() {
         "7a. Processing source:\n" + source
       );
 
-      const original = repairFilename(fm.fileName(source, true));
+      const original = sharedFilename(source);
 
       await debug(
         "7b. Original filename: " + original
@@ -317,7 +341,7 @@ async function main() {
 
       const destination = uniquePath(
         attachmentsDir,
-        `${noteName} - ${sanitize(original)}`
+        asciiAttachmentName(`${noteName} - ${sanitize(original)}`)
       );
 
       await debug(
@@ -347,7 +371,7 @@ async function main() {
     for (let i = 0; i < images.length; i++) {
       const destination = uniquePath(
         attachmentsDir,
-        `${noteName} - Image ${i + 1}.png`
+        asciiAttachmentName(`${noteName} - Image ${i + 1}.png`)
       );
 
       await debug(
