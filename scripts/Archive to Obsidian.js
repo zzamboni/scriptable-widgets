@@ -136,6 +136,15 @@ function splitFilename(name) {
     : [name, ""];
 }
 
+// A single attachment is the document itself. Multiple attachments
+// retain their source names (or generated image names) for identification.
+function attachmentFilename(noteName, original, multiple) {
+  const [, ext] = splitFilename(original);
+  return asciiAttachmentName(multiple
+    ? `${noteName} - ${sanitize(original)}`
+    : `${noteName}${ext}`);
+}
+
 function uniquePath(folder, filename) {
   const [base, ext] = splitFilename(filename);
   let path = fm.joinPath(folder, filename);
@@ -280,6 +289,7 @@ async function main() {
       "4b. Extracted filename: " + filename
     );
 
+    // Suggest the file stem, not its extension (including uppercase ones).
     defaultTitle = splitFilename(filename)[0];
 
   } else if (images.length) {
@@ -323,6 +333,7 @@ async function main() {
 
   await debug("6d. Note path:\n" + notePath);
 
+  const multipleAttachments = files.length + images.length > 1;
   const createdFiles = [];
   const links = [];
 
@@ -341,7 +352,7 @@ async function main() {
 
       const destination = uniquePath(
         attachmentsDir,
-        asciiAttachmentName(`${noteName} - ${sanitize(original)}`)
+        attachmentFilename(noteName, original, multipleAttachments)
       );
 
       await debug(
@@ -371,7 +382,7 @@ async function main() {
     for (let i = 0; i < images.length; i++) {
       const destination = uniquePath(
         attachmentsDir,
-        asciiAttachmentName(`${noteName} - Image ${i + 1}.png`)
+        attachmentFilename(noteName, `Image ${i + 1}.png`, multipleAttachments)
       );
 
       await debug(
