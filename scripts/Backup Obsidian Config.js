@@ -47,6 +47,35 @@ function ensureDir(p) {
 }
 function parent(p) { return p.slice(0, p.lastIndexOf('/')); }
 
+// Heuristic only: never log JSON values or remotely-save credentials.
+// Return categories and counts, not actual keys (which can themselves contain secrets).
+function auditJSON(path) {
+  const rules = {
+    credential: /password|passphrase|passwd|secret|credential|private.?key|api.?key|access.?key|client.?key|auth.?key|token|authorization|bearer|cookie/i,
+    endpoint: /endpoint|webhook|server.?url|api.?url|base.?url/i,
+    identity: /username|email|account.?id|client.?id/i
+  };
+  const counts = {};
+  function visit(value) {
+    if (!value || typeof value !== 'object') return;
+    for (const [key, child] of Object.entries(value)) {
+      if (child != null && child !== '' && child !== false) {
+        for (const [category, regex] of Object.entries(rules)) {
+          if (regex.test(key)) counts[category] = (counts[category] || 0) + 1;
+        }
+      }
+      visit(child);
+    }
+  }
+  try {
+    const data = JSON.parse(fm.readString(path));
+    visit(data);
+    return {status: Object.keys(counts).length ? 'review' : 'no matching keys', flags: counts};
+  } catch (_) {
+    return {status: 'unreadable or invalid JSON'};
+  }
+}
+
 async function main(dryRun) {
   if (!fm.bookmarkExists(BOOKMARK)) throw Error('Vault bookmark missing');
   const vault = fm.bookmarkedPath(BOOKMARK);
@@ -96,7 +125,15 @@ async function main(dryRun) {
   }
   console.log(JSON.stringify({dryRun, ...stats}, null, 2));
   console.log('Excluded files:\n' + skipped.join('\n'));
-  return {dryRun, ...stats, excludedFiles: skipped};
+  const audit = {};
+  if (dryRun) {
+    for (const [r,p] of source) {
+      if (!r.endsWith('.json') || r.startsWith('plugins/remotely-save/') || r.endsWith('/manifest.json')) continue;
+      audit[r] = {included: wanted.has(r), ...auditJSON(p)};
+    }
+    console.log('JSON audit (heuristic, no values):\n' + JSON.stringify(audit, null, 2));
+  }
+  return {dryRun, ...stats, excludedFiles: skipped, audit};
 }
 try {
   const mode = args.shortcutParameter;
