@@ -5,8 +5,18 @@
 // Only this script should write to Config Backups/iOS.
 // Pass "backup" from Shortcuts to write; absent input defaults to dry run.
 const BOOKMARK = 'ObsidianVault';
-// Add plugin IDs only after checking their data.json for secrets.
-const APPROVED_PLUGIN_DATA = new Set([]);
+// Explicit file-level allowlist, reviewed against the on-device dry-run audit.
+// Newly installed plugins and additional data files remain excluded.
+const APPROVED_PLUGIN_DATA = new Set([
+  'plugins/image-manager/data.json',
+  'plugins/obsidian-tasks-plugin/data.json',
+  'plugins/dataview/data.json',
+  'plugins/autodater/data.json',
+  'plugins/explorer/data.json',
+  'plugins/explorer/folder-data.json',
+  'plugins/omnisearch/data.json',
+  'plugins/notebook-navigator/data.json',
+]);
 const fm = FileManager.local();
 const stats = { copied: 0, unchanged: 0, removed: 0, excluded: 0 };
 const skipped = [];
@@ -19,7 +29,7 @@ function allowed(path) {
   if (p.length === 1) return rootFiles.has(path);
   if (p[0] === 'plugins' && p.length === 3) {
     if (['main.js','manifest.json','styles.css'].includes(p[2])) return true;
-    return p[2] === 'data.json' && p[1] !== 'remotely-save' && APPROVED_PLUGIN_DATA.has(p[1]);
+    return !['remotely-save','notifications-for-tasks'].includes(p[1]) && APPROVED_PLUGIN_DATA.has(path);
   }
   if (p[0] === 'themes') return p.length === 3 && ['manifest.json','theme.css'].includes(p[2]);
   if (p[0] === 'snippets') return p.length === 2 && p[1].endsWith('.css');
@@ -49,16 +59,20 @@ function parent(p) { return p.slice(0, p.lastIndexOf('/')); }
 
 // Heuristic only: never log JSON values or remotely-save credentials.
 // Return categories and counts, not actual keys (which can themselves contain secrets).
-function auditJSON(path) {
+function auditJSON(path, relative, rawData = null) {
   const rules = {
     credential: /password|passphrase|passwd|secret|credential|private.?key|api.?key|access.?key|client.?key|auth.?key|token|authorization|bearer|cookie/i,
     endpoint: /endpoint|webhook|server.?url|api.?url|base.?url/i,
     identity: /username|email|account.?id|client.?id/i
   };
   const counts = {};
+  let root;
   function visit(value) {
     if (!value || typeof value !== 'object') return;
     for (const [key, child] of Object.entries(value)) {
+      // Tasks' documented keyboard access-key preference, not a credential.
+      if (relative === 'plugins/obsidian-tasks-plugin/data.json' &&
+          value === root && key === 'provideAccessKeys' && typeof child === 'boolean') continue;
       if (child != null && child !== '' && child !== false) {
         for (const [category, regex] of Object.entries(rules)) {
           if (regex.test(key)) counts[category] = (counts[category] || 0) + 1;
@@ -68,8 +82,8 @@ function auditJSON(path) {
     }
   }
   try {
-    const data = JSON.parse(fm.readString(path));
-    visit(data);
+    root = JSON.parse(rawData ? rawData.toRawString() : fm.readString(path));
+    visit(root);
     return {status: Object.keys(counts).length ? 'review' : 'no matching keys', flags: counts};
   } catch (_) {
     return {status: 'unreadable or invalid JSON'};
@@ -102,8 +116,19 @@ async function main(dryRun) {
   }
   // Read and compare before modifying anything. Do not delete on read failure.
   const changes = [];
+  const audit = {};
+  const blocked = [];
+  const checkedJSON = new Map();
+  const needsAudit = r => r.endsWith('.json') && !r.endsWith('/manifest.json');
   for (const [r,p] of wanted) {
     const data = read(p);
+    if (needsAudit(r)) {
+      const report = auditJSON(p, r, data);
+      audit[r] = {included: true, ...report};
+      if (report.status !== 'no matching keys') blocked.push(r);
+      // Retain exactly the bytes that passed inspection for the write phase.
+      checkedJSON.set(r, data);
+    }
     const old = existing.get(r);
     if (old && data.toBase64String() === read(old).toBase64String()) stats.unchanged++;
     else { changes.push(r); stats.copied++; }
@@ -111,12 +136,13 @@ async function main(dryRun) {
   const obsolete = [...existing.keys()].filter(r => r !== 'backup-owner.json' && !wanted.has(r));
   stats.removed = obsolete.length;
   if (!dryRun) {
+    if (blocked.length) throw Error('Backup blocked by JSON audit; run dry-run for details: ' + blocked.join(', '));
     ensureDir(dst);
     if (!fm.fileExists(marker)) fm.writeString(marker, markerText);
     for (const r of changes) {
       const target = join(dst,r);
       ensureDir(parent(target));
-      const data = read(wanted.get(r));
+      const data = checkedJSON.get(r) || read(wanted.get(r));
       fm.write(target,data);
       if (read(target).toBase64String() !== data.toBase64String()) throw Error('Verification failed: ' + r);
     }
@@ -125,15 +151,15 @@ async function main(dryRun) {
   }
   console.log(JSON.stringify({dryRun, ...stats}, null, 2));
   console.log('Excluded files:\n' + skipped.join('\n'));
-  const audit = {};
   if (dryRun) {
     for (const [r,p] of source) {
-      if (!r.endsWith('.json') || r.startsWith('plugins/remotely-save/') || r.endsWith('/manifest.json')) continue;
-      audit[r] = {included: wanted.has(r), ...auditJSON(p)};
+      if (wanted.has(r) || !needsAudit(r) || r.startsWith('plugins/remotely-save/')) continue;
+      audit[r] = {included: false, ...auditJSON(p,r)};
     }
+    console.log('Backup blockers: ' + JSON.stringify(blocked));
     console.log('JSON audit (heuristic, no values):\n' + JSON.stringify(audit, null, 2));
   }
-  return {dryRun, ...stats, excludedFiles: skipped, audit};
+  return {dryRun, ...stats, excludedFiles: skipped, blocked, audit};
 }
 try {
   const mode = args.shortcutParameter;
