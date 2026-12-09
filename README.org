@@ -42,6 +42,14 @@ Create a shortcut named =Open Obsidian Note= with three actions: Open App (Obsid
 
 Use Scriptable's Run Script share action, or a Shortcuts dispatcher that routes URLs (including Safari webpages), text, and files/images to the corresponding typed Run Script input. Enable Open When Run for the title prompt and bookmark access. No Obsidian plugin is required.
 
+* Backup Obsidian Config
+
+Create a rolling, one-way snapshot of the iOS vault's =.obsidian= directory under =Config Backups/iOS= in the vault. Reuses the =ObsidianVault= Scriptable file bookmark. The active configuration is never modified. Run directly in Scriptable for a read-only dry run and inspect the console output. To write the snapshot, use a Shortcuts Run Script action with the text parameter =backup=; use =dry-run= or omit the parameter to preview. The result is returned as JSON and errors generate notifications.
+
+The snapshot includes selected core settings, workspaces, plugin installation files, theme CSS and manifests, and CSS snippets. Plugin =data.json= files are excluded unless explicitly approved in =APPROVED_PLUGIN_DATA= in [[file:scripts/Backup%20Obsidian%20Config.js][Backup Obsidian Config.js]]; Remotely Save data is always excluded. Inspect excluded files and review all included files for secrets before synchronizing or committing them. This is not a complete disaster-recovery backup. The script checks the source, verifies copied bytes and only prunes obsolete files inside a destination it owns. A dry run lists exclusions and proposed counts.
+
+Sync the visible snapshot folder with your existing vault synchronization and backup tools; do not restore it over the active configuration automatically. Keep only one device writing to this destination. For an automated run, test bookmark access from Shortcuts with the intended execution options before enabling a personal automation. If needed, create the bookmark using Scriptable's Create File Bookmark shortcut action.
+
 * Installation
 
 Download the packaged script on your iPhone and open or share it with Scriptable:
@@ -49,6 +57,7 @@ Download the packaged script on your iPhone and open or share it with Scriptable
 - [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/widgets/Blog%20Publishing%20Tracker.scriptable][Blog Publishing Tracker]]
 - [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/widgets/Netlify%20usage.scriptable][Netlify usage]]
 - [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/scripts/Archive%20to%20Obsidian.scriptable][Archive to Obsidian]]
+- [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/scripts/Backup%20Obsidian%20Config.scriptable][Backup Obsidian Config]]
 - [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/Sync%20Widgets.scriptable][Sync Widgets]]
 
 Alternatively, install from JavaScript source:
@@ -59,7 +68,7 @@ Alternatively, install from JavaScript source:
 
 * Synchronizing from GitHub
 
-Install [[file:Sync%20Widgets.js][Sync Widgets.js]] once using the same procedure. Set =useICloud= to match where Scriptable stores your scripts. The default is iCloud. Run the sync script inside Scriptable to download the widget and utility files from the public repository's main branch. Existing files are overwritten only when different, with the previous version saved under =Widget Backups= as a =.bak= file. The sync script does not update itself or delete files. Existing widget assignments should remain intact if filenames match.
+Install [[file:Sync%20Widgets.js][Sync Widgets.js]] once using the same procedure. Set =useICloud= to match where Scriptable stores your scripts. The default is iCloud. Run the sync script inside Scriptable to download the widget and utility files from the public repository's main branch. Existing files are overwritten only when different, with the previous version saved under =Widget Backups= as a =.bak= file. The sync script updates itself last, using the same commit-pinned download and backup logic as other scripts. Its new code and script list take effect on the next run. It does not delete files. If upgrading from an older version that does not support self-update, replace Sync Widgets once with the current source or package; subsequent updates are automatic whenever Sync Widgets runs. Existing widget assignments should remain intact if filenames match.
 
 On your laptop, clone the repository, edit the scripts in your preferred editor, commit and push, then run Sync Widgets on your phone. Local edits on the phone will be overwritten by the repository version; make configuration changes in your own trusted repository or branch. The Netlify Keychain entries are not changed by synchronization.
 

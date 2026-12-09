@@ -7,7 +7,14 @@ const SETTINGS = {
   repository: "scriptable-widgets",
   branch: "main",
   useICloud: true,
-  scripts: ["widgets/Blog Publishing Tracker.js", "widgets/Netlify usage.js", "scripts/Archive to Obsidian.js"]
+  // Update the running updater last; the new code takes effect on the next run.
+  scripts: [
+    "widgets/Blog Publishing Tracker.js",
+    "widgets/Netlify usage.js",
+    "scripts/Archive to Obsidian.js",
+    "scripts/Backup Obsidian Config.js",
+    "Sync Widgets.js"
+  ]
 };
 
 const fm = SETTINGS.useICloud ? FileManager.iCloud() : FileManager.local();
