@@ -169,6 +169,8 @@ function encodePath(path) {
   return path.split("/")
     .map(encodeURIComponent)
     .join("/")
+    // Obsidian does not reliably resolve %24 in local attachment links.
+    .replace(/%24/g, "$")
     .replace(/\(/g, "%28")
     .replace(/\)/g, "%29");
 }
