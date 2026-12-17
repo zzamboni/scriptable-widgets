@@ -44,7 +44,7 @@ Use Scriptable's Run Script share action, or a Shortcuts dispatcher that routes 
 
 ** Shared URL titles
 
-Both shortcuts suggest the first web page’s Open Graph title or HTML title, falling back to the full shared URL. The prompt remains editable. The filename is sanitized and shortened when necessary, while all original URLs stay intact in the note.
+Both shortcuts suggest the first web page’s Open Graph title or HTML title, falling back to the full shared URL. The confirmed title becomes the first URL’s Markdown link text, including edits and punctuation. Additional URLs remain autolinks. The filename is sanitized and shortened when necessary, while all original URLs stay intact in the note.
 
 With =fetchPageTitles= enabled (default), Scriptable requests the first HTTP(S) URL before the prompt, even if you later cancel. This can activate one-time links. Set =fetchPageTitles= to false in both installed scripts to skip requests (Sync Widgets overwrites local edits). The two-second =titleTimeout= measures inactivity. Servers can ignore the requested 128 KiB range. Pages requiring JavaScript or browser login may return no useful title.
 

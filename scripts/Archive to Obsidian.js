@@ -264,6 +264,16 @@ function limitURLTitle(title) {
   return sanitize(result.normalize("NFC"));
 }
 
+function pageLink(url, title) {
+  const label = (title.trim() || url)
+    .replace(/[\r\n]+/g, " ")
+    .replace(/[\\[\]*_`~<>|]/g, "\\$&");
+  // Angle delimiters protect parentheses and spaces in Markdown destinations.
+  const destination = url.replace(/[<>\r\n\\]/g, encodeURIComponent);
+  const target = /[()\s]/.test(destination) ? `<${destination}>` : destination;
+  return `[${label}](${target})`;
+}
+
 async function promptTitle(defaultTitle, inboxMode) {
   await debug("5a. Creating title alert");
 
@@ -284,7 +294,7 @@ async function promptTitle(defaultTitle, inboxMode) {
     return null;
   }
 
-  return sanitize(alert.textFieldValue(0));
+  return alert.textFieldValue(0);
 }
 
 // --- Main ---
@@ -381,16 +391,19 @@ async function main() {
 
   await debug("5. Default title ready");
 
-  let title = await promptTitle(defaultTitle, inboxMode);
+  const confirmedTitle = await promptTitle(defaultTitle, inboxMode);
 
   await debug("6. Title prompt finished");
 
-  if (title === null) {
+  if (confirmedTitle === null) {
     await debug("6a. Cancelled by user");
     return;
   }
 
-  if (urls.length && !files.length && !images.length) title = limitURLTitle(title);
+  const urlCapture = urls.length && !files.length && !images.length;
+  // Keep the editable link label separate from the filesystem-safe title.
+  const title = urlCapture
+    ? limitURLTitle(sanitize(confirmedTitle)) : sanitize(confirmedTitle);
 
   await debug("6b. Ensuring notes directory");
 
@@ -489,7 +502,8 @@ async function main() {
 
     if (urls.length) {
       sections.push(
-        ...urls.map(url => `<${url}>`), ""
+        ...urls.map((url, index) => urlCapture && index === 0
+          ? pageLink(url, confirmedTitle) : `<${url}>`), ""
       );
     }
 
