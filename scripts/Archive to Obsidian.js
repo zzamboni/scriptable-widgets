@@ -19,6 +19,8 @@ const CONFIG = {
   notifyOnSuccess: true,
   openNoteShortcut: "Open Obsidian Note",
   notificationDelay: 0, // Seconds; 0 for immediate delivery.
+  fetchPageTitles: true,
+  titleTimeout: 2, // Seconds of network inactivity.
   debug: false,
 };
 
@@ -196,6 +198,72 @@ function attachmentLink(filename, notesFolder) {
   return `${prefix}[${label}](${path})`;
 }
 
+function cleanPageTitle(value) {
+  const entities = {
+    amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ",
+    ndash: "–", mdash: "—", hellip: "…", rsquo: "’", lsquo: "‘",
+    ldquo: "“", rdquo: "”", middot: "·", copy: "©"
+  };
+  return value.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (raw, key) => {
+    if (key[0] !== "#") return Object.prototype.hasOwnProperty.call(entities, key.toLowerCase())
+      ? entities[key.toLowerCase()] : raw;
+    const n = Number(key.slice(1).replace(/^x/i, "0x"));
+    return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff)
+      ? String.fromCodePoint(n) : "";
+  }).replace(/\s+/g, " ").trim();
+}
+
+function pageTitle(html) {
+  // Inspect static metadata only. Never run scripts or load page assets.
+  const head = html.slice(0, 131072)
+    .replace(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
+    .split(/<\/head\s*>|<body\b/i)[0];
+  for (const tag of head.match(/<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi) || []) {
+    const attrs = Object.create(null);
+    const pattern = /\s+([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
+    let match;
+    while ((match = pattern.exec(tag))) {
+      attrs[match[1].toLowerCase()] = match[2] ?? match[3] ?? match[4];
+    }
+    if (/^og:title$/i.test(attrs.property || attrs.name)) {
+      const title = cleanPageTitle(attrs.content || "");
+      if (title) return title;
+    }
+  }
+  const title = head.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i);
+  return title ? cleanPageTitle(title[1]) : "";
+}
+
+async function suggestedURLTitle(url) {
+  if (!CONFIG.fetchPageTitles || !/^https?:\/\/[^/?#\s]+/i.test(url) ||
+      /^https?:\/\/[^/?#]*@/i.test(url)) return url;
+  try {
+    const request = new Request(url.split("#")[0]);
+    request.timeoutInterval = CONFIG.titleTimeout;
+    request.headers = { Accept: "text/html, application/xhtml+xml", Range: "bytes=0-131071" };
+    const html = await request.loadString();
+    const { statusCode, mimeType } = request.response;
+    if (statusCode < 200 || statusCode >= 300 ||
+        (mimeType && !/^(text\/html|application\/xhtml\+xml)\b/i.test(mimeType))) return url;
+    return pageTitle(html) || url;
+  } catch (_) {
+    return url;
+  }
+}
+
+// Reserve room for the date, extension and collision suffix on long URL captures.
+function limitURLTitle(title) {
+  let bytes = 0;
+  let result = "";
+  for (const ch of title.normalize("NFD")) {
+    const n = ch.codePointAt(0);
+    bytes += n < 128 ? 1 : n < 2048 ? 2 : n < 65536 ? 3 : 4;
+    if (bytes > 220) break;
+    result += ch;
+  }
+  return sanitize(result.normalize("NFC"));
+}
+
 async function promptTitle(defaultTitle, inboxMode) {
   await debug("5a. Creating title alert");
 
@@ -303,9 +371,7 @@ async function main() {
     defaultTitle = "Image";
 
   } else if (urls.length) {
-    defaultTitle = urls[0]
-      .replace(/^https?:\/\//, "")
-      .split("/")[0];
+    defaultTitle = await suggestedURLTitle(urls[0]);
 
   } else if (texts.length) {
     defaultTitle = texts[0]
@@ -313,16 +379,18 @@ async function main() {
       .slice(0, 80);
   }
 
-  await debug("5. Default title: " + defaultTitle);
+  await debug("5. Default title ready");
 
-  const title = await promptTitle(defaultTitle, inboxMode);
+  let title = await promptTitle(defaultTitle, inboxMode);
 
-  await debug("6. Title received: " + title);
+  await debug("6. Title prompt finished");
 
   if (title === null) {
     await debug("6a. Cancelled by user");
     return;
   }
+
+  if (urls.length && !files.length && !images.length) title = limitURLTitle(title);
 
   await debug("6b. Ensuring notes directory");
 
