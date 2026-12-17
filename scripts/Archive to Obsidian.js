@@ -242,9 +242,9 @@ async function main() {
 
   await debug("3. Vault resolved:\n" + vault);
 
-  // Only the explicit inbox parameter selects capture mode.
-  // Direct Share Sheet use and existing shortcuts retain the default.
-  const inboxMode = args.shortcutParameter === "inbox";
+  // Shortcuts supplies the shared content itself as shortcutParameter.
+  // Sync Widgets installs this source under both entry names.
+  const inboxMode = Script.name() === "Capture to Obsidian";
   const notesFolder = inboxMode ? CONFIG.inboxFolder : CONFIG.notesFolder;
   const notesDir = fm.joinPath(vault, notesFolder);
 

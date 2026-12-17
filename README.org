@@ -44,7 +44,11 @@ Use Scriptable's Run Script share action, or a Shortcuts dispatcher that routes 
 
 ** Optional GTD inbox capture
 
-To create a second Share Sheet entry without duplicating the script, duplicate your existing filing shortcut, name it =Capture in Obsidian=, and set the separate =Parameter= field to the literal text =inbox= in every Scriptable Run Script action. Leave the typed content input and execution options unchanged. The script then creates notes under =inboxFolder= (default =GTD/Inbox=) instead of =notesFolder= (default =Document Archive=), with a capture-specific dialog and success notification. Both modes use the same =attachmentsFolder= and automatically calculate the relative attachment links for the note's folder depth. Leave Parameter empty for normal filing. The existing =Open Obsidian Note= launcher also works for inbox notes. Shared input is still required.
+Sync Widgets installs the same source under two Scriptable names. Run it twice when upgrading from an older updater. The first run updates Sync Widgets itself, and the second installs =Capture to Obsidian=. For manual installation, duplicate the updated =Archive to Obsidian= script and name the copy exactly =Capture to Obsidian=.
+
+Duplicate the filing shortcut as =Capture in Obsidian=. In each Run Script action select the saved script =Capture to Obsidian=. Keep the original typed inputs and Shortcut Input variable. The shared content is the input, so no extra parameter is needed. The saved script name selects the destination. Keep that exact capture script name, since any other name uses the archive folder.
+
+Capture writes to =GTD/Inbox= and Archive writes to =Document Archive= by default. Both use =Attachments= with relative links. Shared input is required.
 
 * Backup Obsidian Config
 

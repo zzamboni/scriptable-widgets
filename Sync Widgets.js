@@ -12,6 +12,7 @@ const SETTINGS = {
     "widgets/Blog Publishing Tracker.js",
     "widgets/Netlify usage.js",
     "scripts/Archive to Obsidian.js",
+    { source: "scripts/Archive to Obsidian.js", name: "Capture to Obsidian.js" },
     "scripts/Backup Obsidian Config.js",
     "Sync Widgets.js"
   ]
@@ -59,8 +60,9 @@ try {
 
 const baseURL = `https://raw.githubusercontent.com/${SETTINGS.owner}/${SETTINGS.repository}/${commit}/`;
 
-for (const sourcePath of SETTINGS.scripts) {
-  const name = sourcePath.split("/").pop();
+for (const entry of SETTINGS.scripts) {
+  const sourcePath = typeof entry === "string" ? entry : entry.source;
+  const name = typeof entry === "string" ? sourcePath.split("/").pop() : entry.name;
   try {
     const path = fm.joinPath(directory, name);
     const request = new Request(baseURL + sourcePath.split("/").map(encodeURIComponent).join("/"));
