@@ -42,6 +42,10 @@ Create a shortcut named =Open Obsidian Note= with three actions: Open App (Obsid
 
 Use Scriptable's Run Script share action, or a Shortcuts dispatcher that routes URLs (including Safari webpages), text, and files/images to the corresponding typed Run Script input. Enable Open When Run for the title prompt and bookmark access. No Obsidian plugin is required.
 
+** Optional GTD inbox capture
+
+To create a second Share Sheet entry without duplicating the script, duplicate your existing filing shortcut, name it =Capture in Obsidian=, and set the separate =Parameter= field to the literal text =inbox= in every Scriptable Run Script action. Leave the typed content input and execution options unchanged. The script then creates notes under =inboxFolder= (default =GTD/Inbox=) instead of =notesFolder= (default =Document Archive=), with a capture-specific dialog and success notification. Both modes use the same =attachmentsFolder= and automatically calculate the relative attachment links for the note's folder depth. Leave Parameter empty for normal filing. The existing =Open Obsidian Note= launcher also works for inbox notes. Shared input is still required.
+
 * Backup Obsidian Config
 
 Create a rolling, one-way snapshot of the iOS vault's =.obsidian= directory under =Config Backups/iOS= in the vault. Reuses the =ObsidianVault= Scriptable file bookmark. The active configuration is never modified. Run directly in Scriptable for a read-only dry run and inspect the console output. To write the snapshot, use a Shortcuts Run Script action with the text parameter =backup=; use =dry-run= or omit the parameter to preview. The result is returned as JSON and errors generate notifications.

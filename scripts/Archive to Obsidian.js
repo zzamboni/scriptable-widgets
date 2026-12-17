@@ -13,6 +13,7 @@
 const CONFIG = {
   bookmark: "ObsidianVault",
   notesFolder: "Document Archive",
+  inboxFolder: "GTD/Inbox",
   attachmentsFolder: "Attachments",
   embedAttachments: true,
   notifyOnSuccess: true,
@@ -175,7 +176,7 @@ function encodePath(path) {
     .replace(/\)/g, "%29");
 }
 
-function attachmentLink(filename) {
+function attachmentLink(filename, notesFolder) {
   const embeddable =
     /\.(pdf|png|jpe?g|gif|webp|svg|bmp|avif|mp3|wav|m4a|mp4|webm|mov|ogg|flac)$/i
       .test(filename);
@@ -184,8 +185,10 @@ function attachmentLink(filename) {
     CONFIG.embedAttachments && embeddable
       ? "!" : "";
 
+  // Resolve attachments relative to the selected note folder, at any depth.
+  const parentPath = "../".repeat(notesFolder.split("/").filter(Boolean).length);
   const path = encodePath(
-    `../${CONFIG.attachmentsFolder}/${filename}`
+    `${parentPath}${CONFIG.attachmentsFolder}/${filename}`
   );
 
   const label = filename.replace(/[\[\]]/g, "");
@@ -193,14 +196,14 @@ function attachmentLink(filename) {
   return `${prefix}[${label}](${path})`;
 }
 
-async function promptTitle(defaultTitle) {
+async function promptTitle(defaultTitle, inboxMode) {
   await debug("5a. Creating title alert");
 
   const alert = new Alert();
-  alert.title = "Archive in Obsidian";
+  alert.title = inboxMode ? "Capture in Obsidian" : "Archive in Obsidian";
   alert.message = "Enter a title for the note.";
   alert.addTextField("Title", defaultTitle);
-  alert.addAction("Archive");
+  alert.addAction(inboxMode ? "Capture" : "Archive");
   alert.addCancelAction("Cancel");
 
   await debug("5b. Presenting title alert");
@@ -239,9 +242,11 @@ async function main() {
 
   await debug("3. Vault resolved:\n" + vault);
 
-  const notesDir = fm.joinPath(
-    vault, CONFIG.notesFolder
-  );
+  // Only the explicit inbox parameter selects capture mode.
+  // Direct Share Sheet use and existing shortcuts retain the default.
+  const inboxMode = args.shortcutParameter === "inbox";
+  const notesFolder = inboxMode ? CONFIG.inboxFolder : CONFIG.notesFolder;
+  const notesDir = fm.joinPath(vault, notesFolder);
 
   const attachmentsDir = fm.joinPath(
     vault, CONFIG.attachmentsFolder
@@ -310,7 +315,7 @@ async function main() {
 
   await debug("5. Default title: " + defaultTitle);
 
-  const title = await promptTitle(defaultTitle);
+  const title = await promptTitle(defaultTitle, inboxMode);
 
   await debug("6. Title received: " + title);
 
@@ -373,7 +378,7 @@ async function main() {
 
       links.push(
         attachmentLink(
-          fm.fileName(destination, true)
+          fm.fileName(destination, true), notesFolder
         )
       );
 
@@ -398,7 +403,7 @@ async function main() {
 
       links.push(
         attachmentLink(
-          fm.fileName(destination, true)
+          fm.fileName(destination, true), notesFolder
         )
       );
     }
@@ -465,7 +470,8 @@ async function main() {
           "&input=text&text=" + encodeURIComponent(obsidianURL)
         : obsidianURL;
       await notify(
-        "Archived in Obsidian", noteName, launcherURL,
+        inboxMode ? "Captured in Obsidian" : "Archived in Obsidian",
+        noteName, launcherURL,
         CONFIG.notificationDelay
       );
     } catch (error) {
