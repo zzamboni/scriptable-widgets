@@ -206,6 +206,28 @@ test("medium history/scheduled preserves order, dimensions, upcoming sorting and
   }
 });
 
+test("medium schedule footer is pinned at the bottom in either column or full width", async () => {
+  for (const parameter of ["history,scheduled", "scheduled,history", "scheduled"]) {
+    for (const options of [
+      {}, { schedule: { generated: schedule.generated, posts: [] } }, { scheduleFailure: true }
+    ]) {
+      const { widget } = await render("medium", parameter, options);
+      let panel = widget;
+      if (parameter.includes(",")) {
+        const row = widget.children.find(n => n.alignment === "top");
+        const columns = row.children.filter(n => n.kind === "stack");
+        panel = columns[parameter.startsWith("scheduled") ? 0 : 2];
+        assert.equal(panel.size.height, columns[1].size.height);
+        assert.equal(panel.size.height, 113);
+      }
+      assert.equal(panel.children.at(-4).kind, "spacer");
+      assert.equal(panel.children.at(-4).value, null);
+      assert.match(panel.children.at(-3).value, /^(Built · |Try again later)/);
+      assert.equal(panel.children.at(-1).url, scriptURL + "&action=draft-build");
+    }
+  }
+});
+
 test("large layout places the third panel beneath the two columns", async () => {
   const { widget } = await render("large", "history,heatmap,scheduled");
   const row = widget.children.find(n => n.alignment === "top");
@@ -294,7 +316,7 @@ test("compact schedule shows both home and local times when travelling", async (
   }
 });
 
-test("small scheduled widget keeps top alignment and opens its action menu", async () => {
+test("small scheduled widget keeps top alignment and separate article/build URLs", async () => {
   for (const options of [
     {},
     { schedule: { generated: schedule.generated, posts: [] } },
@@ -303,7 +325,7 @@ test("small scheduled widget keeps top alignment and opens its action menu", asy
   ]) {
     const { widget, requests, keychainCalls, text } = await render("small", "scheduled", options);
     assert.deepEqual(requests, [site + "/scheduled.json"]);
-    assert.equal(widget.url, scriptURL + "&action=scheduled-menu");
+    assert.equal(widget.url, scriptURL + "&action=draft-build");
     assert.equal(widget.children[0].kind, "stack");
     const flexible = widget.children.filter(n => n.kind === "spacer" && n.value == null);
     assert.equal(flexible.length, 1);
@@ -311,6 +333,10 @@ test("small scheduled widget keeps top alignment and opens its action menu", asy
     assert.equal(flexible[0].value, null);
     assert.match(widget.children.at(-3).value, /^(Built · |Offline · |Try again later)/);
     assert.ok(flatten(widget.children.at(-1)).some(n => n.value === "Build drafts"));
+    assert.equal(widget.children.at(-1).url, scriptURL + "&action=draft-build");
+    if (!options.schedule && !options.scheduleFailure) {
+      assert.ok(flatten(widget).some(n => n.url === preview + "/post/next/"));
+    }
     assert.deepEqual(keychainCalls, []);
     assert.ok(text.some(t => t.startsWith("Scheduled")));
   }
@@ -479,30 +505,30 @@ test("token import stores only a valid fine-grained token, clears clipboard and 
   assert.equal(cancelled.posts.length, 0);
 });
 
-test("small action menu can preview, cancel or manage credentials without dispatching", async () => {
-  const menu = await runAction("scheduled-menu", { choices: [0] });
-  assert.equal(menu.posts.length, 0);
-  assert.deepEqual(menu.opened, [preview + "/post/next/"]);
-  assert.deepEqual(menu.keychainCalls, []);
-  const cancelled = await runAction("scheduled-menu", { choices: [-1] });
+test("direct confirmation and previous menu URL allow managing credentials without dispatching", async () => {
+  const cancelled = await runAction("scheduled-menu", {
+    keychain: { [tokenKey]: fakeToken }, choices: [-1]
+  });
   assert.equal(cancelled.requests.length, 0);
-  const replaced = await runAction("scheduled-menu", {
+  assert.deepEqual(cancelled.alerts.map(a => a.title), ["Build drafts?"]);
+  assert.deepEqual(cancelled.alerts[0].actions, ["Build drafts", "Manage GitHub token"]);
+  const replaced = await runAction("draft-build", {
     keychain: { [tokenKey]: fakeToken }, clipboard: "github_pat_replacement_fixture",
-    choices: [2, 0, 0, -1]
+    choices: [1, 0, 0, -1]
   });
   assert.equal(replaced.keychain.get(tokenKey), "github_pat_replacement_fixture");
   assert.equal(replaced.requests.length, 0);
   assert.equal(replaced.clipboard, "");
-  const removed = await runAction("scheduled-menu", {
-    keychain: { [tokenKey]: fakeToken }, choices: [2, 1, -1]
+  const removed = await runAction("draft-build", {
+    keychain: { [tokenKey]: fakeToken }, choices: [1, 1, -1]
   });
   assert.equal(removed.keychain.size, 0);
   assert.equal(removed.posts.length, 0);
   const built = await runAction("scheduled-menu", {
-    keychain: { [tokenKey]: fakeToken }, choices: [1, 0, -1]
+    keychain: { [tokenKey]: fakeToken }, choices: [0, -1]
   });
   assert.equal(built.posts.length, 1);
-  assert.deepEqual(built.posts[0].alertsBeforeRequest, ["Scheduled posts", "Build drafts?"]);
+  assert.deepEqual(built.posts[0].alertsBeforeRequest, ["Build drafts?"]);
 });
 
 test("authorization errors and ambiguous network failures never retry or leak credentials", async () => {

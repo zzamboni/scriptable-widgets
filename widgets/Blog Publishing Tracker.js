@@ -1283,38 +1283,17 @@ async function requestDraftBuild() {
   }
 }
 
-async function runDraftAction(action) {
+async function runDraftAction() {
   // URL parameters only select the UI. They never supply a credential,
   // workflow target, branch, confirmation or arbitrary request body.
   if (!SETTINGS.draftBuild.enabled) {
     await actionMessage("Draft builds disabled", "Enable draftBuild in SETTINGS to use this action.");
     return;
   }
-  if (action === "draft-build") {
-    await requestDraftBuild();
-  } else if (action === "scheduled-menu") {
-    const alert = new Alert();
-    alert.title = "Scheduled posts";
-    alert.addAction("Preview next post");
-    alert.addAction("Build drafts");
-    alert.addAction("Manage GitHub token");
-    alert.addCancelAction("Cancel");
-    const choice = await alert.presentAlert();
-    if (choice === 0) {
-      const schedule = await getSchedule();
-      const next = upcomingPosts(schedule)[0];
-      if (next) Safari.open(schedulePreview(next));
-      else await actionMessage("Scheduled posts",
-        schedule.unavailable ? "Schedule unavailable" : "No upcoming posts");
-    } else if (choice === 1) {
-      await requestDraftBuild();
-    } else if (choice === 2) {
-      await manageDraftToken();
-    }
-  }
+  await requestDraftBuild();
 }
 
-function addDraftBuildButton(parent, small) {
+function addDraftBuildButton(parent) {
   parent.addSpacer(3);
   const row = parent.addStack();
   row.spacing = 0;
@@ -1329,7 +1308,7 @@ function addDraftBuildButton(parent, small) {
   row.addSpacer(4);
   addText(row, "Build drafts", 10, COLORS.article, "medium");
   row.addSpacer();
-  row.url = scriptActionURL(small ? "scheduled-menu" : "draft-build");
+  row.url = scriptActionURL("draft-build");
 }
 
 // ── Configurable panels ─────────────────────
@@ -1413,7 +1392,7 @@ function addScheduledPanel(parent, data, { compact, limit, pinStatus = false }) 
     addText(parent, "Try again later", 9, COLORS.secondary);
   }
 
-  if (showBuild) addDraftBuildButton(parent, pinStatus);
+  if (showBuild) addDraftBuildButton(parent);
 }
 
 function addRecentPanel(parent, stats, limit) {
@@ -1440,7 +1419,7 @@ function addPanel(parent, name, model, options) {
   const { width, compact, limit } = options;
 
   if (name === "scheduled") {
-    addScheduledPanel(parent, schedule, { compact, limit });
+    addScheduledPanel(parent, schedule, { compact, limit, pinStatus: options.pinStatus });
   } else if (!stats) {
     const title = { history: "Publishing history", heatmap: "Activity", recent: "Recent articles" }[name];
     addText(parent, title, 12, COLORS.article, "bold");
@@ -1491,10 +1470,11 @@ function customWidget(size, panels, model) {
     );
   }
 
-  // Small widgets have only one tap target.
+  // Keep a widget-wide fallback for small sizes. On newer iOS
+  // versions, the article and build-button stack URLs work independently.
   if (smallScheduled) {
     if (SETTINGS.draftBuild.enabled) {
-      widget.url = scriptActionURL("scheduled-menu");
+      widget.url = scriptActionURL("draft-build");
     } else {
       const next = upcomingPosts(model.schedule)[0];
       if (next) widget.url = schedulePreview(next);
@@ -1521,31 +1501,38 @@ function customWidget(size, panels, model) {
     row.topAlignContent();
     row.spacing = 0;
 
+    const rowHeight = tall ? 200 : 113;
     names.forEach((name, i) => {
-      if (i) addPanelDivider(row, tall ? 200 : 113);
+      if (i) addPanelDivider(row, rowHeight);
       const column = row.addStack();
       column.layoutVertically();
       column.spacing = 0;
       const width = widths[i];
-      column.size = new Size(width, 0);
+      // Match the divider height so the medium schedule footer can
+      // expand to the bottom of the column even with only one draft.
+      const pinStatus = size === "medium" && name === "scheduled" && SETTINGS.draftBuild.enabled;
+      column.size = new Size(width, pinStatus ? rowHeight : 0);
       addPanel(column, name, model, {
         width, compact: !landscape, limit: tall ? (landscape ? 5 : 6) : 3,
         chartHeight: tall ? 82 : 46,
-        recentLimit: extraLarge && tall ? 5 : 3
+        recentLimit: extraLarge && tall ? 5 : 3,
+        pinStatus
       });
     });
   }
 
-  function fullPanel(name, limit, chartHeight, mapWidth) {
+  function fullPanel(name, limit, chartHeight, mapWidth, pinStatus = false) {
     addPanel(widget, name, model, {
       width: fullWidth, compact: small, limit, chartHeight, mapWidth,
-      recentLimit: extraLarge ? limit : 3
+      recentLimit: extraLarge ? limit : 3, pinStatus
     });
   }
 
   if (panels.length === 1) {
+    const pinStatus = size === "medium" && panels[0] === "scheduled" && SETTINGS.draftBuild.enabled;
     fullPanel(panels[0], small ? 2 : portrait ? 8 : large ? 7 : 3,
-      large ? 100 : 46, large ? 270 : 140);
+      large ? 100 : 46, large ? 270 : 140, pinStatus);
+    if (pinStatus) return widget;
   } else {
     pair(panels.slice(0, 2), large && panels.length === 2);
 
@@ -1674,10 +1661,11 @@ async function renderWidget() {
 }
 
 const action = args.queryParameters?.action;
+// Accept the previous menu URL from cached widget snapshots, too.
 if (config.runsInApp && !config.runsInWidget &&
     ["draft-build", "scheduled-menu"].includes(action)) {
   try {
-    await runDraftAction(action);
+    await runDraftAction();
   } catch (_) {
     await actionMessage("Action not completed",
       "Check the workflow before trying a build again. No request will be retried automatically.");
