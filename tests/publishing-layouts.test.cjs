@@ -186,10 +186,13 @@ test("compact schedule shows both home and local times when travelling", async (
   }
 });
 
-test("schedule-only widget avoids RSS and small opens the next draft", async () => {
+test("schedule-only small widget is top-aligned, avoids RSS and opens the next draft", async () => {
   const { widget, requests, text } = await render("small", "scheduled");
   assert.deepEqual(requests, [site + "/scheduled.json"]);
   assert.equal(widget.url, preview + "/post/next/");
+  assert.equal(widget.children[0].kind, "stack");
+  assert.equal(widget.children.at(-1).kind, "spacer");
+  assert.equal(widget.children.at(-1).value, undefined);
   assert.ok(text.includes("Scheduled · 2"));
 });
 

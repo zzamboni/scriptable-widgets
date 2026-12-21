@@ -1268,7 +1268,8 @@ function customWidget(size, panels, model) {
     widget.url = model.stats.lastArticle.url;
   }
 
-  if (small) widget.addSpacer();
+  // Keep the scheduled view top-aligned, even with a short queue.
+  if (small && panels[0] !== "scheduled") widget.addSpacer();
   addHeader(widget, model.activity || {}, small);
   widget.addSpacer(5);
 
