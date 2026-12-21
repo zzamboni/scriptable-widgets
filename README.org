@@ -15,11 +15,35 @@ Track publishing activity on a Hugo blog using public RSS feeds, without credent
 
 *Configuration:* Edit =SETTINGS= in [[file:widgets/Blog Publishing Tracker.js][Blog Publishing Tracker.js]] to configure the site URL, display name, monthly goal, time zone, history and heatmap length, and photo/link tags. The supplied defaults target zzamboni.org, using =photos= and =linky=. A goal of zero disables the goal display.
 
-The script requires =/post/index.xml= and both configured =/tags/<tag>/index.xml= feeds. If fetching fails, it uses cached data when available. Historical counts are only as complete as the RSS feeds; a zero may indicate missing history. The cache is shared by instances of this script.
+The publishing statistics require =/post/index.xml= and both configured =/tags/<tag>/index.xml= feeds. If fetching fails, it uses cached data when available. Historical counts are only as complete as the RSS feeds; a zero may indicate missing history. The cache is shared by instances of this script.
+
+** Custom widget layouts
+
+Edit a Scriptable widget on your Home Screen, select Blog Publishing Tracker as its script, and enter a comma-separated list in the Parameter field. Order controls placement (left to right, then the full-width lower section on large widgets).
+
+| Panel       | Content                                            |
+|-------------+----------------------------------------------------|
+| =history=   | Monthly article goal and six-month publishing chart |
+| =heatmap=   | Activity heatmap and monthly article/link/photo counts |
+| =scheduled= | Upcoming posts, publishing times and countdowns     |
+| =recent=    | Recent published articles                           |
+
+Choose up to one panel for small, two for medium, and three for large. Names are case-insensitive, spaces around names are ignored, and duplicates or unknown names display a configuration error. An empty parameter (or the default panel sequence) preserves the original layout for that widget size.
+
+| Size   | Example                      | Layout                                  |
+|--------+------------------------------+-----------------------------------------|
+| Small  | =scheduled=                  | Upcoming posts                          |
+| Medium | =history,scheduled=          | Goal and graph / upcoming posts         |
+| Medium | =scheduled,history=          | Upcoming posts / goal and graph         |
+| Medium | =heatmap,scheduled=          | Activity and counts / upcoming posts    |
+| Large  | =history,scheduled,recent=   | Goal and graph / upcoming posts; recent articles below |
+| Large  | =history,heatmap,scheduled=  | Goal and graph / activity; upcoming posts below |
+
+For an in-app preview, change =previewSize= and =previewParameter= in =SETTINGS=. The scheduled panel uses =schedulePath= on the configured site (default =/scheduled.json=), =schedulePreviewSite= for draft links, and the same independent offline cache as Scheduled Posts. It shows times in the configured home time zone and, if different, the device's local time. Compact columns may show fewer titles to fit the available space; the heading always shows the total number of future posts. Amber timestamps mark posts due within 24 hours. Tap a title to open its draft preview; a small scheduled widget opens the next draft. Widgets with a scheduled panel request a faster refresh (15 minutes by default). Only the feeds needed by the selected panels are fetched, and unavailable data in one panel does not prevent the others from working.
 
 * Scheduled Posts
 
-Shows upcoming articles from [[https://zzamboni.org/scheduled.json][zzamboni.org]] in Zürich and local time. Run the script for the full queue or use a medium or large widget. Tap a title to open the draft preview. Run Sync Widgets twice when upgrading from a version without Scheduled Posts, since the updater replaces itself last.
+Shows upcoming articles from [[https://zzamboni.org/scheduled.json][zzamboni.org]] in Zürich and local time. Run the script for the full queue or use a medium or large widget. Tap a title to open the draft preview. The same schedule can also appear alongside other publishing statistics using the Blog Publishing Tracker's =scheduled= panel. This standalone script remains available for the full interactive queue. Run Sync Widgets twice when upgrading from a version without Scheduled Posts, since the updater replaces itself last.
 
 * Netlify Build Minutes
 
@@ -97,4 +121,4 @@ Only synchronize from a repository and branch you trust: downloaded JavaScript w
 
 The JavaScript files are canonical. The generator reads the native =icon-color= and =icon-glyph= header comments (defaulting to =blue= and =magic=), derives the name from the filename, and preserves the entire source. The generator also reads =share-sheet-inputs= when present; otherwise the array is empty. =always_run_in_app= defaults to false.
 
-Run =mise run export= (or =python3 tools/export-scriptable.py=) after editing scripts, and commit the generated =.scriptable= files alongside the sources. Run =mise run check= to detect stale packages; GitHub Actions performs the same check. The sync utility continues to download JavaScript directly.
+Run =mise run export= (or =python3 tools/export-scriptable.py=) after editing scripts, and commit the generated =.scriptable= files alongside the sources. Run =mise run check= to detect stale packages; GitHub Actions performs the same check and runs the publishing layout tests (=node --test tests/publishing-layouts.test.cjs=). The sync utility continues to download JavaScript directly.

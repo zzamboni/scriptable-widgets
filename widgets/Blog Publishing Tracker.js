@@ -10,6 +10,8 @@
  * Small: monthly goal and publishing history
  * Medium: statistics and activity heatmap
  * Large: statistics, heatmap and recent articles
+ * Optional widget parameter: comma-separated history, heatmap,
+ * scheduled and recent panels, in display order.
  */
 
 // ── Configuration ───────────────────────────
@@ -20,6 +22,10 @@ const SETTINGS = {
   monthlyGoal: 4,
   refreshMinutes: 60,
   previewSize: "small",
+  previewParameter: "", // e.g. "history,scheduled" for medium
+  schedulePath: "/scheduled.json",
+  schedulePreviewSite: "https://draft-zzamboni.netlify.app",
+  scheduleRefreshMinutes: 15,
   historyMonths: 6,
   heatmapWeeks: 12,
   timeZone: "Europe/Zurich",
@@ -45,7 +51,13 @@ const cachePath = fm.joinPath(
   "zzamboni-blog-activity.json"
 );
 
+// Shared with the standalone Scheduled Posts widget.
+const scheduleCachePath = fm.joinPath(
+  fm.documentsDirectory(),
+  "zzamboni-schedule.json"
+);
 const now = new Date();
+const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // ── Date helpers ────────────────────────────
 
@@ -280,7 +292,7 @@ if (
   } catch (error) {
     console.warn(String(error));
 
-    if (previous && previous.posts.length) {
+    if (previous && Array.isArray(previous.posts) && previous.posts.length) {
       return {
         ...previous,
         cached: true
@@ -289,6 +301,91 @@ if (
 
     throw error;
   }
+}
+
+// ── Scheduled posts ─────────────────────────
+
+function validSchedule(data) {
+  return data && Array.isArray(data.posts) &&
+    Number.isFinite(Date.parse(data.generated)) &&
+    data.posts.every(post => post &&
+      typeof post.title === "string" &&
+      typeof post.permalink === "string" &&
+      Number.isFinite(Date.parse(post.publishDate)));
+}
+
+async function getSchedule() {
+  try {
+    const req = new Request(SETTINGS.site + SETTINGS.schedulePath);
+    req.timeoutInterval = 10;
+    const data = await req.loadJSON();
+
+    if (req.response.statusCode !== 200 || !validSchedule(data)) {
+      throw new Error("Invalid schedule");
+    }
+
+    try {
+      fm.writeString(scheduleCachePath, JSON.stringify(data));
+    } catch (_) {}
+
+    return data;
+  } catch (error) {
+    console.warn(String(error));
+
+    try {
+      const saved = JSON.parse(fm.readString(scheduleCachePath));
+      if (validSchedule(saved)) return { ...saved, cached: true };
+    } catch (_) {}
+
+    return { posts: [], unavailable: true };
+  }
+}
+
+function upcomingPosts(data) {
+  return data.posts
+    .filter(post => Date.parse(post.publishDate) > now.getTime())
+    .sort((a, b) => Date.parse(a.publishDate) - Date.parse(b.publishDate));
+}
+
+function scheduleStamp(date, zone) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone, day: "numeric", month: "short",
+    hour: "2-digit", minute: "2-digit", hour12: false
+  }).format(date);
+}
+
+function scheduleTiming(post, compact) {
+  const date = new Date(post.publishDate);
+  const minutes = Math.ceil((date - now) / 60000);
+  const wait = minutes < 60 ? minutes + "m" :
+    minutes < 1440 ? Math.ceil(minutes / 60) + "h" :
+    Math.floor(minutes / 1440) + "d";
+  const home = scheduleStamp(date, SETTINGS.timeZone);
+  const local = scheduleStamp(date, localZone);
+  const homeLabel = SETTINGS.timeZone === "Europe/Zurich" ? "ZRH" :
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: SETTINGS.timeZone, timeZoneName: "short"
+    }).formatToParts(date).find(part => part.type === "timeZoneName")?.value;
+  const homeTime = home + (homeLabel ? " " + homeLabel : "");
+
+  // Keep the home time and countdown together. When travelling,
+  // use a separate line for local time in narrow panels.
+  if (compact) {
+    return {
+      main: homeTime + " · " + wait,
+      local: local !== home ? local + " local" : null
+    };
+  }
+
+  return {
+    main: homeTime + (local !== home ? " · " + local + " local" : "") + " · in " + wait,
+    local: null
+  };
+}
+
+function schedulePreview(post) {
+  return SETTINGS.schedulePreviewSite.replace(/\/+$/, "") +
+    "/" + post.permalink.replace(/^\/+/, "");
 }
 
 // ── Publishing statistics ───────────────────
@@ -845,6 +942,67 @@ function smallWidget(stats, data) {
   return widget;
 }
 
+function addHistoryPanel(parent, stats, width, chartHeight = 46) {
+  addGoal(parent, stats, width, true);
+  parent.addSpacer(5);
+
+  const chart = parent.addImage(
+    monthlyChart(stats.months, width, chartHeight)
+  );
+  chart.imageSize = new Size(width, chartHeight);
+}
+
+function addPanelDivider(row, height = 113) {
+  row.addSpacer();
+
+  // A subtle divider separates progress from activity.
+  const dividerColumn = row.addStack();
+  dividerColumn.layoutVertically();
+  dividerColumn.size = new Size(1, height);
+  dividerColumn.spacing = 0;
+  dividerColumn.addSpacer(5);
+
+  const divider = dividerColumn.addStack();
+  divider.size = new Size(1, height - 5);
+  divider.backgroundColor = new Color(COLORS.secondary, 0.18);
+  divider.cornerRadius = 0.5;
+
+  row.addSpacer();
+}
+
+function addHeatmapPanel(parent, stats, data, width) {
+  const h = heatmap(data.posts, width);
+  const image = parent.addImage(h.image);
+  image.imageSize = new Size(width, h.height);
+
+  parent.addSpacer(3);
+  addText(
+    parent,
+    `Last ${SETTINGS.heatmapWeeks} weeks`,
+    9,
+    COLORS.secondary
+  );
+  parent.addSpacer(4);
+
+  // The colored counts also serve as the heatmap legend.
+  const counts = parent.addStack();
+  counts.spacing = 0;
+
+  for (const [type, label, count] of [
+    ["article", "Articles", stats.articles],
+    ["link", "Links", stats.links],
+    ["photo", "Photos", stats.photos]
+  ]) {
+    const column = counts.addStack();
+    column.layoutVertically();
+    column.spacing = 0;
+    column.size = new Size(width / 3, 0);
+
+    addText(column, label, 9, COLORS[type], "medium");
+    addText(column, count, 17, COLORS[type], "bold");
+  }
+}
+
 function mediumWidget(stats, data) {
   const widget = baseWidget();
   widget.spacing = 0;
@@ -861,66 +1019,16 @@ function mediumWidget(stats, data) {
   left.spacing = 0;
   left.size = new Size(144, 0);
 
-  addGoal(left, stats, 144, true);
-  left.addSpacer(5);
+  addHistoryPanel(left, stats, 144);
 
-  const chart = left.addImage(
-    monthlyChart(stats.months, 144, 46)
-  );
-  chart.imageSize = new Size(144, 46);
-
-  row.addSpacer();
-
-  // A subtle divider separates progress from activity.
-  const dividerColumn = row.addStack();
-  dividerColumn.layoutVertically();
-  dividerColumn.size = new Size(1, 113);
-  dividerColumn.spacing = 0;
-  dividerColumn.addSpacer(5);
-
-  const divider = dividerColumn.addStack();
-  divider.size = new Size(1, 108);
-  divider.backgroundColor = new Color(COLORS.secondary, 0.18);
-  divider.cornerRadius = 0.5;
-
-  row.addSpacer();
+  addPanelDivider(row);
 
   const right = row.addStack();
   right.layoutVertically();
   right.spacing = 0;
 
-  const width = 140;
-  right.size = new Size(width, 0);
-  const h = heatmap(data.posts, width);
-  const image = right.addImage(h.image);
-  image.imageSize = new Size(width, h.height);
-
-  right.addSpacer(3);
-  addText(
-    right,
-    `Last ${SETTINGS.heatmapWeeks} weeks`,
-    9,
-    COLORS.secondary
-  );
-  right.addSpacer(4);
-
-  // The colored counts also serve as the heatmap legend.
-  const counts = right.addStack();
-  counts.spacing = 0;
-
-  for (const [type, label, count] of [
-    ["article", "Articles", stats.articles],
-    ["link", "Links", stats.links],
-    ["photo", "Photos", stats.photos]
-  ]) {
-    const column = counts.addStack();
-    column.layoutVertically();
-    column.spacing = 0;
-    column.size = new Size(width / 3, 0);
-
-    addText(column, label, 9, COLORS[type], "medium");
-    addText(column, count, 17, COLORS[type], "bold");
-  }
+  right.size = new Size(140, 0);
+  addHeatmapPanel(right, stats, data, 140);
 
   widget.addSpacer();
 
@@ -1020,6 +1128,190 @@ function largeWidget(stats, data) {
 }
 
 
+// ── Configurable panels ─────────────────────
+
+const DEFAULT_PANELS = {
+  small: ["history"],
+  medium: ["history", "heatmap"],
+  large: ["history", "heatmap", "recent"]
+};
+const PANEL_NAMES = ["history", "heatmap", "scheduled", "recent"];
+
+function parsePanels(parameter, size) {
+  const defaults = DEFAULT_PANELS[size];
+  const value = String(parameter || "").trim();
+  if (!value) return defaults;
+
+  const panels = value.split(",").map(value => value.trim().toLowerCase());
+  if (panels.some(panel => !PANEL_NAMES.includes(panel))) {
+    throw new Error("Use history, heatmap, scheduled or recent");
+  }
+  if (new Set(panels).size !== panels.length) {
+    throw new Error("Use each panel only once");
+  }
+  if (panels.length > defaults.length) {
+    throw new Error("Choose up to " + defaults.length + " panels for " + size);
+  }
+  return panels;
+}
+
+function addScheduledPanel(parent, data, { compact, limit }) {
+  const posts = upcomingPosts(data);
+  addText(parent, data.unavailable ? "Scheduled" : "Scheduled · " + posts.length,
+    compact ? 12 : 13, COLORS.article, "bold");
+  parent.addSpacer(compact ? 3 : 4);
+
+  if (!posts.length) {
+    addText(parent, data.unavailable ? "Schedule unavailable" : "No upcoming posts",
+      11, data.unavailable ? COLORS.photo : COLORS.secondary);
+  }
+
+  // Extra local-time lines need more room in a narrow column.
+  if (compact && posts.slice(0, limit).some(post => scheduleTiming(post, true).local)) {
+    limit = Math.min(limit, limit > 3 ? 4 : 2);
+  }
+
+  for (const post of posts.slice(0, limit)) {
+    const row = parent.addStack();
+    row.layoutVertically();
+    row.spacing = compact ? 0 : 1;
+    row.url = schedulePreview(post);
+
+    addText(row, post.title, compact ? 11 : 12, COLORS.primary, "semibold");
+    const timing = scheduleTiming(post, compact);
+    const color = Date.parse(post.publishDate) - now < 86400000
+      ? COLORS.photo : COLORS.secondary;
+    addText(row, timing.main, compact ? 9 : 10, color);
+    if (timing.local) addText(row, timing.local, 9, COLORS.secondary);
+    parent.addSpacer(compact ? 3 : 4);
+  }
+
+  if (!data.unavailable) {
+    addText(parent,
+      (data.cached ? "Offline · " : "Built · ") +
+        scheduleStamp(new Date(data.generated), localZone),
+      9, data.cached ? COLORS.photo : COLORS.secondary);
+  }
+}
+
+function addRecentPanel(parent, stats, limit) {
+  addText(parent, "RECENT ARTICLES", 10, COLORS.article, "bold");
+  parent.addSpacer(5);
+
+  if (!stats.recentArticles.length) {
+    addText(parent, "No articles", 11, COLORS.secondary);
+  }
+
+  for (const post of stats.recentArticles.slice(0, limit)) {
+    const row = parent.addStack();
+    row.layoutVertically();
+    row.spacing = 2;
+    row.url = post.url;
+    addText(row, post.title, 12, COLORS.primary, "medium");
+    addText(row, relativeDate(new Date(post.date)), 9, COLORS.secondary);
+    parent.addSpacer(4);
+  }
+}
+
+function addPanel(parent, name, model, options) {
+  const { activity, stats, schedule } = model;
+  const { width, compact, limit } = options;
+
+  if (name === "scheduled") {
+    addScheduledPanel(parent, schedule, { compact, limit });
+  } else if (!stats) {
+    const title = { history: "Publishing history", heatmap: "Activity", recent: "Recent articles" }[name];
+    addText(parent, title, 12, COLORS.article, "bold");
+    parent.addSpacer(5);
+    addText(parent, "Publishing data unavailable", 11, COLORS.photo);
+  } else if (name === "history") {
+    addHistoryPanel(parent, stats, width, options.chartHeight || 46);
+  } else if (name === "heatmap") {
+    const mapWidth = Math.min(width, options.mapWidth || 140);
+    if (width > mapWidth + 4) {
+      // Center the smaller heatmap when it occupies a full-width row.
+      const row = parent.addStack();
+      row.addSpacer();
+      const column = row.addStack();
+      column.layoutVertically();
+      column.spacing = 0;
+      column.size = new Size(mapWidth, 0);
+      addHeatmapPanel(column, stats, activity, mapWidth);
+      row.addSpacer();
+    } else {
+      addHeatmapPanel(parent, stats, activity, mapWidth);
+    }
+  } else {
+    addRecentPanel(parent, stats, Math.min(limit, 3));
+  }
+}
+
+function customWidget(size, panels, model) {
+  const widget = baseWidget();
+  widget.spacing = 0;
+  const small = size === "small";
+  const large = size === "large";
+
+  if (small) widget.setPadding(11, 14, 11, 14);
+
+  if (panels.includes("scheduled")) {
+    widget.refreshAfterDate = new Date(
+      now.getTime() + Math.min(SETTINGS.refreshMinutes, SETTINGS.scheduleRefreshMinutes) * 60000
+    );
+  }
+
+  // Small widgets have only one tap target.
+  if (small && panels[0] === "scheduled") {
+    const next = upcomingPosts(model.schedule)[0];
+    if (next) widget.url = schedulePreview(next);
+  } else if (small && panels[0] === "recent" && model.stats?.lastArticle) {
+    widget.url = model.stats.lastArticle.url;
+  }
+
+  if (small) widget.addSpacer();
+  addHeader(widget, model.activity || {}, small);
+  widget.addSpacer(5);
+
+  if (panels.length === 1) {
+    const name = panels[0];
+    addPanel(widget, name, model, {
+      width: small ? 138 : 270,
+      compact: small,
+      limit: small ? 2 : large ? 7 : 3,
+      chartHeight: large ? 100 : 46,
+      mapWidth: large ? 270 : 140
+    });
+  } else {
+    const row = widget.addStack();
+    row.topAlignContent();
+    row.spacing = 0;
+
+    const tall = large && panels.length === 2;
+    panels.slice(0, 2).forEach((name, i) => {
+      if (i) addPanelDivider(row, tall ? 200 : 113);
+      const column = row.addStack();
+      column.layoutVertically();
+      column.spacing = 0;
+      const width = i === 0 ? 144 : 140;
+      column.size = new Size(width, 0);
+      addPanel(column, name, model, {
+        width, compact: true, limit: tall ? 6 : 3,
+        chartHeight: tall ? 82 : 46
+      });
+    });
+
+    if (large && panels.length === 3) {
+      widget.addSpacer(12);
+      addPanel(widget, panels[2], model, {
+        width: 270, compact: false, limit: 4, mapWidth: 180
+      });
+    }
+  }
+
+  widget.addSpacer();
+  return widget;
+}
+
 function errorWidget(error) {
   const widget = baseWidget();
 
@@ -1058,24 +1350,48 @@ function errorWidget(error) {
 
 // ── Main ────────────────────────────────────
 
-const size = config.runsInWidget
+const requestedSize = config.runsInWidget
   ? config.widgetFamily
   : SETTINGS.previewSize;
+const size = ["small", "medium", "large"].includes(requestedSize)
+  ? requestedSize : "small";
 
 let widget;
 
 try {
-  const data = await getPosts();
-  const stats = statistics(data.posts);
+  const parameter = config.runsInWidget
+    ? args.widgetParameter : SETTINGS.previewParameter;
+  const panels = parsePanels(parameter, size);
+  const legacy = panels.join(",") === DEFAULT_PANELS[size].join(",");
 
-  if (size === "large") {
-    widget = largeWidget(stats, data);
-  } else if (size === "medium") {
-    widget = mediumWidget(stats, data);
+  if (legacy) {
+    // Preserve the original layouts exactly, including their spacing.
+    const data = await getPosts();
+    const stats = statistics(data.posts);
+
+    if (size === "large") {
+      widget = largeWidget(stats, data);
+    } else if (size === "medium") {
+      widget = mediumWidget(stats, data);
+    } else {
+      widget = smallWidget(stats, data);
+    }
   } else {
-    widget = smallWidget(stats, data);
+    // Each data source is loaded once, only when needed. A failure
+    // in one source does not prevent rendering the other panels.
+    const [publishing, schedule] = await Promise.all([
+      panels.some(panel => panel !== "scheduled")
+        ? getPosts().then(activity => ({
+            activity, stats: statistics(activity.posts)
+          })).catch(error => {
+            console.warn(String(error));
+            return { activity: null, stats: null };
+          })
+        : Promise.resolve({ activity: null, stats: null }),
+      panels.includes("scheduled") ? getSchedule() : Promise.resolve(null)
+    ]);
+    widget = customWidget(size, panels, { ...publishing, schedule });
   }
-
 } catch (error) {
   widget = errorWidget(error);
 }
