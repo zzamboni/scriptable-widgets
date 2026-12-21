@@ -45,6 +45,8 @@ class Node {
   async presentSmall() { this.presented = "small"; }
   async presentMedium() { this.presented = "medium"; }
   async presentLarge() { this.presented = "large"; }
+  async presentExtraLarge() { this.presented = "extraLarge"; }
+  async presentExtraLargePortrait() { this.presented = "extraLargePortrait"; }
 }
 class FixedDate extends Date {
   constructor(...args) { super(...(args.length ? args : [time])); }
@@ -89,7 +91,7 @@ async function render(size, parameter, options = {}) {
     }
     async loadString() {
       if (options.rssFailure) throw Error("RSS unavailable");
-      return JSON.stringify(this.url.endsWith("/post/index.xml") ? articles : []);
+      return JSON.stringify(this.url.endsWith("/post/index.xml") ? (options.articles || articles) : []);
     }
     async loadJSON() {
       if (options.scheduleFailure) throw Error("Schedule unavailable");
@@ -174,6 +176,72 @@ test("large layout places the third panel beneath the two columns", async () => 
     .some(n => n.value === "Scheduled · 2"));
 });
 
+test("large and landscape extra-large place four panels in a two-by-two grid", async () => {
+  for (const [size, widths] of [
+    ["large", [144, 1, 140]], ["extraLarge", [246, 1, 242]]
+  ]) {
+    const { widget, requests } = await render(size, "history,heatmap,scheduled,recent");
+    const rows = widget.children.filter(n => n.alignment === "top");
+    assert.equal(rows.length, 2);
+    const columns = rows.map(row => row.children.filter(n => n.kind === "stack"));
+    for (const row of columns) {
+      assert.deepEqual(row.map(n => n.size.width), widths);
+    }
+    const labels = ["1 article", "Last 12 weeks", "Scheduled · 2", "RECENT ARTICLES"];
+    for (const [i, column] of columns.flatMap(row => [row[0], row[2]]).entries()) {
+      assert.ok(flatten(column).some(n => n.value === labels[i]));
+    }
+    assert.equal(requests.length, 4);
+  }
+});
+
+test("portrait extra-large uses phone-width columns followed by two full-width panels", async () => {
+  const { widget, text } = await render("extraLargePortrait", "history,heatmap,scheduled,recent");
+  const rows = widget.children.filter(n => n.alignment === "top");
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].children.filter(n => n.kind === "stack").map(n => n.size.width), [150, 1, 146]);
+  const lower = widget.children.slice(widget.children.indexOf(rows[0]) + 1);
+  const scheduledIndex = lower.findIndex(n => n.value === "Scheduled · 2");
+  const recentIndex = lower.findIndex(n => n.value === "RECENT ARTICLES");
+  assert.ok(scheduledIndex >= 0 && recentIndex > scheduledIndex);
+  assert.ok(text.includes("Next draft") && text.includes("Latest article"));
+});
+
+test("portrait extra-large shows more rows without changing the original large recent list", async () => {
+  const manyArticles = Array.from({ length: 8 }, (_, i) => ({
+    title: "Article " + i, link: site + "/post/article-" + i + "/",
+    pubDate: new Date(time - (i + 1) * 86400000).toISOString()
+  }));
+  const manySchedule = {
+    generated: schedule.generated,
+    posts: Array.from({ length: 8 }, (_, i) => ({
+      title: "Draft " + i, permalink: "/post/draft-" + i + "/",
+      publishDate: new Date(time + (i + 1) * 86400000).toISOString()
+    }))
+  };
+  const oldLarge = await render("large", "", { articles: manyArticles });
+  assert.equal(oldLarge.text.filter(t => /^Article \d+$/.test(t)).length, 3);
+  const expanded = await render("extraLargePortrait", "", { articles: manyArticles, schedule: manySchedule });
+  assert.equal(expanded.text.filter(t => /^Article \d+$/.test(t)).length, 4);
+  assert.equal(expanded.text.filter(t => /^Draft \d+$/.test(t)).length, 4);
+  assert.ok(expanded.text.includes("Scheduled · 8"));
+});
+
+test("both extra-large sizes default to all four panels and support their in-app previews", async () => {
+  for (const size of ["extraLarge", "extraLargePortrait"]) {
+    const blank = await render(size, "");
+    const explicit = await render(size, "history,heatmap,scheduled,recent");
+    assert.equal(JSON.stringify(blank.widget), JSON.stringify(explicit.widget));
+    assert.equal(blank.requests.length, 4);
+    const inApp = await render("small", "", {
+      preview: true,
+      source: source.replace('previewSize: "small"', 'previewSize: "' + size + '"')
+    });
+    assert.equal(inApp.widget.presented, size);
+    assert.ok(inApp.text.includes("Scheduled · 2"));
+  }
+});
+
 test("compact schedule shows both home and local times when travelling", async () => {
   const previous = process.env.TZ;
   try {
@@ -249,7 +317,7 @@ test("all supported panel permutations render and load only required sources", a
       return [next, ...sequences(max - 1, next)];
     });
   }
-  for (const [size, max] of [["small", 1], ["medium", 2], ["large", 3]]) {
+  for (const [size, max] of [["small", 1], ["medium", 2], ["large", 4], ["extraLarge", 4], ["extraLargePortrait", 4]]) {
     for (const panels of sequences(max)) {
       const { text, requests } = await render(size, panels.join(","));
       for (const panel of panels) assert.ok(text.includes(labels[panel]), size + ": " + panels);
@@ -263,7 +331,7 @@ test("all supported panel permutations render and load only required sources", a
 test("invalid parameters fail before fetching", async () => {
   for (const [size, parameter] of [
     ["small", "history,scheduled"], ["medium", "bad"], ["medium", "history,history"],
-    ["medium", "history,"], ["large", "history,heatmap,scheduled,recent"]
+    ["medium", "history,"], ["large", "history,heatmap,scheduled,recent,history"]
   ]) {
     const { requests, text } = await render(size, parameter);
     assert.equal(requests.length, 0);

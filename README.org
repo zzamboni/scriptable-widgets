@@ -11,7 +11,8 @@ Track publishing activity on a Hugo blog using public RSS feeds, without credent
 
 - Small: monthly article goal, six-month publishing chart and latest article age.
 - Medium: monthly counts by post type and a twelve-week activity heatmap.
-- Large: adds publishing history and three individually clickable recent articles.
+- Large: adds publishing history and three individually clickable recent articles. Supports all four panels with a custom parameter.
+- Extra large: all four panels by default, with separate layouts for landscape (iPad) and portrait (iOS/iPadOS 27+).
 
 *Configuration:* Edit =SETTINGS= in [[file:widgets/Blog Publishing Tracker.js][Blog Publishing Tracker.js]] to configure the site URL, display name, monthly goal, time zone, history and heatmap length, and photo/link tags. The supplied defaults target zzamboni.org, using =photos= and =linky=. A goal of zero disables the goal display.
 
@@ -19,7 +20,7 @@ The publishing statistics require =/post/index.xml= and both configured =/tags/<
 
 ** Custom widget layouts
 
-Edit a Scriptable widget on your Home Screen, select Blog Publishing Tracker as its script, and enter a comma-separated list in the Parameter field. Order controls placement (left to right, then the full-width lower section on large widgets).
+Edit a Scriptable widget on your Home Screen, select Blog Publishing Tracker as its script, and enter a comma-separated list in the Parameter field. Order controls placement (left to right, then top to bottom).
 
 | Panel       | Content                                            |
 |-------------+----------------------------------------------------|
@@ -28,7 +29,7 @@ Edit a Scriptable widget on your Home Screen, select Blog Publishing Tracker as 
 | =scheduled= | Upcoming posts, publishing times and countdowns     |
 | =recent=    | Recent published articles                           |
 
-Choose up to one panel for small, two for medium, and three for large. Names are case-insensitive, spaces around names are ignored, and duplicates or unknown names display a configuration error. An empty parameter (or the default panel sequence) preserves the original layout for that widget size.
+Choose up to one panel for small, two for medium, and four for large and both extra-large sizes. Names are case-insensitive, spaces around names are ignored, and duplicates or unknown names display a configuration error. An empty parameter (or the default panel sequence) preserves the original small, medium and large layouts; both extra-large sizes default to all four panels in the order =history,heatmap,scheduled,recent=. With four panels, large and landscape extra-large use two rows of two panels; portrait extra-large uses two panels at the top followed by two full-width panels.
 
 | Size   | Example                      | Layout                                  |
 |--------+------------------------------+-----------------------------------------|
@@ -38,8 +39,11 @@ Choose up to one panel for small, two for medium, and three for large. Names are
 | Medium | =heatmap,scheduled=          | Activity and counts / upcoming posts    |
 | Large  | =history,scheduled,recent=   | Goal and graph / upcoming posts; recent articles below |
 | Large  | =history,heatmap,scheduled=  | Goal and graph / activity; upcoming posts below |
+| Large  | =history,heatmap,scheduled,recent= | Two rows of two panels |
+| Extra large (landscape) | =history,heatmap,scheduled,recent= | Wider two-by-two grid |
+| Extra large (portrait) | =history,heatmap,scheduled,recent= | Goal and graph / activity; upcoming posts and recent articles below |
 
-For an in-app preview, change =previewSize= and =previewParameter= in =SETTINGS=. The scheduled panel uses =schedulePath= on the configured site (default =/scheduled.json=), =schedulePreviewSite= for draft links, and the same independent offline cache as Scheduled Posts. It shows times in the configured home time zone and, if different, the device's local time. Compact columns may show fewer titles to fit the available space; the heading always shows the total number of future posts. Amber timestamps mark posts due within 24 hours. Tap a title to open its draft preview; a small scheduled widget opens the next draft. Widgets with a scheduled panel request a faster refresh (15 minutes by default). Only the feeds needed by the selected panels are fetched, and unavailable data in one panel does not prevent the others from working.
+For an in-app preview, change =previewSize= (=small=, =medium=, =large=, =extraLarge=, or =extraLargePortrait=) and =previewParameter= in =SETTINGS=. The extra-large previews require a compatible device and Scriptable version. The scheduled panel uses =schedulePath= on the configured site (default =/scheduled.json=), =schedulePreviewSite= for draft links, and the same independent offline cache as Scheduled Posts. It shows times in the configured home time zone and, if different, the device's local time. Compact columns may show fewer titles to fit the available space; the heading always shows the total number of future posts. Amber timestamps mark posts due within 24 hours. Tap a title to open its draft preview; a small scheduled widget opens the next draft. Widgets with a scheduled panel request a faster refresh (15 minutes by default). Only the feeds needed by the selected panels are fetched, and unavailable data in one panel does not prevent the others from working.
 
 * Scheduled Posts
 

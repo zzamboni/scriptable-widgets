@@ -9,7 +9,8 @@
  *
  * Small: monthly goal and publishing history
  * Medium: statistics and activity heatmap
- * Large: statistics, heatmap and recent articles
+ * Large: statistics, heatmap and recent articles (up to four panels)
+ * Extra large (landscape or portrait): all four panels by default
  * Optional widget parameter: comma-separated history, heatmap,
  * scheduled and recent panels, in display order.
  */
@@ -21,7 +22,7 @@ const SETTINGS = {
   name: "ZZAMBONI.ORG",
   monthlyGoal: 4,
   refreshMinutes: 60,
-  previewSize: "small",
+  previewSize: "small", // Also medium, large, extraLarge, extraLargePortrait
   previewParameter: "", // e.g. "history,scheduled" for medium
   schedulePath: "/scheduled.json",
   schedulePreviewSite: "https://draft-zzamboni.netlify.app",
@@ -443,7 +444,7 @@ function statistics(posts) {
     ).length,
     goal: SETTINGS.monthlyGoal,
     lastArticle: articles[0] || null,
-    recentArticles: articles.slice(0, 3),
+    recentArticles: articles.slice(0, 8),
     months
   };
 }
@@ -1089,7 +1090,7 @@ function largeWidget(stats, data) {
 
   widget.addSpacer(5);
 
-  for (const post of stats.recentArticles) {
+  for (const post of stats.recentArticles.slice(0, 3)) {
     const row = widget.addStack();
 
     row.url = post.url;
@@ -1133,7 +1134,12 @@ function largeWidget(stats, data) {
 const DEFAULT_PANELS = {
   small: ["history"],
   medium: ["history", "heatmap"],
-  large: ["history", "heatmap", "recent"]
+  large: ["history", "heatmap", "recent"],
+  extraLarge: ["history", "heatmap", "scheduled", "recent"],
+  extraLargePortrait: ["history", "heatmap", "scheduled", "recent"]
+};
+const PANEL_LIMITS = {
+  small: 1, medium: 2, large: 4, extraLarge: 4, extraLargePortrait: 4
 };
 const PANEL_NAMES = ["history", "heatmap", "scheduled", "recent"];
 
@@ -1149,8 +1155,9 @@ function parsePanels(parameter, size) {
   if (new Set(panels).size !== panels.length) {
     throw new Error("Use each panel only once");
   }
-  if (panels.length > defaults.length) {
-    throw new Error("Choose up to " + defaults.length + " panels for " + size);
+  const limit = PANEL_LIMITS[size];
+  if (panels.length > limit) {
+    throw new Error("Choose up to " + limit + " panels for " + size);
   }
   return panels;
 }
@@ -1242,7 +1249,7 @@ function addPanel(parent, name, model, options) {
       addHeatmapPanel(parent, stats, activity, mapWidth);
     }
   } else {
-    addRecentPanel(parent, stats, Math.min(limit, 3));
+    addRecentPanel(parent, stats, Math.min(limit, options.recentLimit || 3));
   }
 }
 
@@ -1250,7 +1257,15 @@ function customWidget(size, panels, model) {
   const widget = baseWidget();
   widget.spacing = 0;
   const small = size === "small";
-  const large = size === "large";
+  const portrait = size === "extraLargePortrait";
+  const landscape = size === "extraLarge";
+  const extraLarge = portrait || landscape;
+  const large = size === "large" || extraLarge;
+
+  // The new portrait extra-large family is tall, not wide like
+  // the iPad landscape family. Keep columns within phone widths.
+  const widths = landscape ? [246, 242] : portrait ? [150, 146] : [144, 140];
+  const fullWidth = landscape ? 490 : portrait ? 300 : small ? 138 : 270;
 
   if (small) widget.setPadding(11, 14, 11, 14);
 
@@ -1273,39 +1288,53 @@ function customWidget(size, panels, model) {
   addHeader(widget, model.activity || {}, small);
   widget.addSpacer(5);
 
-  if (panels.length === 1) {
-    const name = panels[0];
-    addPanel(widget, name, model, {
-      width: small ? 138 : 270,
-      compact: small,
-      limit: small ? 2 : large ? 7 : 3,
-      chartHeight: large ? 100 : 46,
-      mapWidth: large ? 270 : 140
-    });
-  } else {
+  function pair(names, tall = false) {
     const row = widget.addStack();
     row.topAlignContent();
     row.spacing = 0;
 
-    const tall = large && panels.length === 2;
-    panels.slice(0, 2).forEach((name, i) => {
+    names.forEach((name, i) => {
       if (i) addPanelDivider(row, tall ? 200 : 113);
       const column = row.addStack();
       column.layoutVertically();
       column.spacing = 0;
-      const width = i === 0 ? 144 : 140;
+      const width = widths[i];
       column.size = new Size(width, 0);
       addPanel(column, name, model, {
-        width, compact: true, limit: tall ? 6 : 3,
-        chartHeight: tall ? 82 : 46
+        width, compact: !landscape, limit: tall ? (landscape ? 5 : 6) : 3,
+        chartHeight: tall ? 82 : 46,
+        recentLimit: extraLarge && tall ? 5 : 3
       });
     });
+  }
 
-    if (large && panels.length === 3) {
+  function fullPanel(name, limit, chartHeight, mapWidth) {
+    addPanel(widget, name, model, {
+      width: fullWidth, compact: small, limit, chartHeight, mapWidth,
+      recentLimit: extraLarge ? limit : 3
+    });
+  }
+
+  if (panels.length === 1) {
+    fullPanel(panels[0], small ? 2 : portrait ? 8 : large ? 7 : 3,
+      large ? 100 : 46, large ? 270 : 140);
+  } else {
+    pair(panels.slice(0, 2), large && panels.length === 2);
+
+    if (panels.length === 3) {
       widget.addSpacer(12);
-      addPanel(widget, panels[2], model, {
-        width: 270, compact: false, limit: 4, mapWidth: 180
-      });
+      fullPanel(panels[2], portrait ? 7 : 4, 46, 180);
+    } else if (panels.length === 4) {
+      widget.addSpacer(12);
+      if (portrait) {
+        // Use the taller phone widget for two full-width lists/charts,
+        // so long post titles have more room rather than four narrow tiles.
+        fullPanel(panels[2], 4, 46, 180);
+        widget.addSpacer(12);
+        fullPanel(panels[3], 4, 46, 180);
+      } else {
+        pair(panels.slice(2));
+      }
     }
   }
 
@@ -1354,7 +1383,7 @@ function errorWidget(error) {
 const requestedSize = config.runsInWidget
   ? config.widgetFamily
   : SETTINGS.previewSize;
-const size = ["small", "medium", "large"].includes(requestedSize)
+const size = Object.prototype.hasOwnProperty.call(PANEL_LIMITS, requestedSize)
   ? requestedSize : "small";
 
 let widget;
@@ -1363,7 +1392,8 @@ try {
   const parameter = config.runsInWidget
     ? args.widgetParameter : SETTINGS.previewParameter;
   const panels = parsePanels(parameter, size);
-  const legacy = panels.join(",") === DEFAULT_PANELS[size].join(",");
+  const legacy = ["small", "medium", "large"].includes(size) &&
+    panels.join(",") === DEFAULT_PANELS[size].join(",");
 
   if (legacy) {
     // Preserve the original layouts exactly, including their spacing.
@@ -1400,7 +1430,11 @@ try {
 Script.setWidget(widget);
 
 if (!config.runsInWidget) {
-  if (size === "large") {
+  if (size === "extraLargePortrait") {
+    await widget.presentExtraLargePortrait();
+  } else if (size === "extraLarge") {
+    await widget.presentExtraLarge();
+  } else if (size === "large") {
     await widget.presentLarge();
   } else if (size === "medium") {
     await widget.presentMedium();
