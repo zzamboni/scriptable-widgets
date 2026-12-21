@@ -11,6 +11,10 @@ const activityCache = "zzamboni-blog-activity.json";
 const scheduleCache = "zzamboni-schedule.json";
 const site = "https://zzamboni.org";
 const preview = "https://draft-zzamboni.netlify.app";
+const scriptURL = "scriptable:///run?scriptName=Blog%20Publishing%20Tracker";
+const tokenKey = "blog-draft-build-token:zzamboni/zzamboni.org";
+const fakeToken = "github_pat_test_fixture_not_a_real_token";
+const dispatchURL = "https://api.github.com/repos/zzamboni/zzamboni.org/actions/workflows/build-draft-site.yml/dispatches";
 const articles = [
   { title: "Latest article", link: site + "/post/latest/", pubDate: "2026-12-20T09:00:00Z" },
   { title: "Earlier article", link: site + "/post/earlier/", pubDate: "2026-11-20T09:00:00Z" }
@@ -73,6 +77,13 @@ class XMLParser {
 
 async function render(size, parameter, options = {}) {
   const requests = [];
+  const posts = [];
+  const alerts = [];
+  const opened = [];
+  const keychain = new Map(Object.entries(options.keychain || {}));
+  const keychainCalls = [];
+  const choices = [...(options.choices || [])];
+  let clipboard = options.clipboard || "";
   const files = new Map(Object.entries(options.files || {}));
   let widget;
   let completed = false;
@@ -90,6 +101,13 @@ async function render(size, parameter, options = {}) {
       requests.push(url);
     }
     async loadString() {
+      if (this.method === "POST") {
+        posts.push({ url: this.url, body: this.body, headers: this.headers,
+          redirect: this.onRedirect, alertsBeforeRequest: alerts.map(a => a.title) });
+        if (options.dispatchFailure) throw Error("Sensitive request details should not be displayed");
+        this.response.statusCode = options.dispatchStatus ?? 200;
+        return "";
+      }
       if (options.rssFailure) throw Error("RSS unavailable");
       return JSON.stringify(this.url.endsWith("/post/index.xml") ? (options.articles || articles) : []);
     }
@@ -99,9 +117,28 @@ async function render(size, parameter, options = {}) {
       return options.schedule || schedule;
     }
   }
+  class Alert {
+    constructor() { this.actions = []; }
+    addAction(action) { this.actions.push(action); }
+    addDestructiveAction(action) { this.actions.push(action); }
+    addCancelAction(action) { this.cancel = action; }
+    async presentAlert() {
+      alerts.push({ title: this.title, message: this.message, actions: this.actions, cancel: this.cancel });
+      return choices.length ? choices.shift() : -1;
+    }
+  }
   const font = weight => size => ({ weight, size });
   const globals = {
-    FileManager: { local: () => fm }, Request, XMLParser, Date: FixedDate,
+    FileManager: { local: () => fm }, Request, XMLParser, Date: FixedDate, Alert,
+    URLScheme: { forRunningScript: () => scriptURL },
+    Safari: { open: url => opened.push(url) },
+    Pasteboard: { pasteString: () => clipboard, copyString: value => { clipboard = value; } },
+    Keychain: {
+      contains: key => { keychainCalls.push("contains"); return keychain.has(key); },
+      get: key => { keychainCalls.push("get"); return keychain.get(key); },
+      set: (key, value) => { keychainCalls.push("set"); keychain.set(key, value); },
+      remove: key => { keychainCalls.push("remove"); keychain.delete(key); }
+    },
     ListWidget: class extends Node { constructor() { super("widget"); } },
     LinearGradient: class {},
     Color: class { constructor(value, alpha) { this.value = value; this.alpha = alpha; } },
@@ -119,14 +156,15 @@ async function render(size, parameter, options = {}) {
     },
     SFSymbol: { named: name => ({ image: name }) },
     Script: { setWidget: value => { widget = value; }, complete: () => { completed = true; } },
-    config: { runsInWidget: !options.preview, widgetFamily: size },
-    args: { widgetParameter: parameter },
+    config: { runsInWidget: !options.preview, runsInApp: options.runsInApp ?? !!options.preview, widgetFamily: size },
+    args: { widgetParameter: parameter, queryParameters: options.queryParameters || {} },
     console: { log() {}, warn() {} }
   };
   const script = options.source || source;
   await new AsyncFunction(...Object.keys(globals), script)(...Object.values(globals));
   assert.ok(completed);
-  return { widget, requests, files, text: flatten(widget).filter(n => n.kind === "text").map(n => n.value) };
+  return { widget, requests, files, posts, alerts, opened, keychain, keychainCalls, clipboard,
+    text: widget ? flatten(widget).filter(n => n.kind === "text").map(n => n.value) : [] };
 }
 
 function flatten(node) { return [node, ...node.children.flatMap(flatten)]; }
@@ -162,6 +200,8 @@ test("medium history/scheduled preserves order, dimensions, upcoming sorting and
     assert.equal(requests.filter(url => url.endsWith("/scheduled.json")).length, 1);
     assert.ok(files.has(activityCache) && files.has(scheduleCache));
     assert.ok(flatten(widget).some(n => n.url === preview + "/post/next/"));
+    assert.ok(flatten(widget).some(n => n.url === scriptURL + "&action=draft-build"));
+    assert.ok(text.includes("Build drafts"));
     assert.equal(widget.refreshAfterDate.getTime(), time + 15 * 60000);
   }
 });
@@ -254,28 +294,36 @@ test("compact schedule shows both home and local times when travelling", async (
   }
 });
 
-test("schedule-only small widget is top-aligned, avoids RSS and opens the next draft", async () => {
-  const { widget, requests, text } = await render("small", "scheduled");
-  assert.deepEqual(requests, [site + "/scheduled.json"]);
-  assert.equal(widget.url, preview + "/post/next/");
-  assert.equal(widget.children[0].kind, "stack");
-  const flexible = widget.children.filter(n => n.kind === "spacer" && n.value == null);
-  assert.equal(flexible.length, 1);
-  assert.equal(widget.children.at(-2), flexible[0]);
-  assert.equal(flexible[0].value, null);
-  assert.ok(widget.children.at(-1).value.startsWith("Built · "));
-  assert.ok(text.includes("Scheduled · 2"));
+test("small scheduled widget keeps top alignment and opens its action menu", async () => {
   for (const options of [
+    {},
     { schedule: { generated: schedule.generated, posts: [] } },
     { scheduleFailure: true },
     { scheduleFailure: true, files: { [scheduleCache]: JSON.stringify(schedule) } }
   ]) {
-    const { widget: alternate } = await render("small", "scheduled", options);
-    assert.equal(alternate.children[0].kind, "stack");
-    assert.equal(alternate.children.at(-2).kind, "spacer");
-    assert.equal(alternate.children.at(-2).value, null);
-    assert.match(alternate.children.at(-1).value, /^(Built · |Offline · |Try again later)/);
+    const { widget, requests, keychainCalls, text } = await render("small", "scheduled", options);
+    assert.deepEqual(requests, [site + "/scheduled.json"]);
+    assert.equal(widget.url, scriptURL + "&action=scheduled-menu");
+    assert.equal(widget.children[0].kind, "stack");
+    const flexible = widget.children.filter(n => n.kind === "spacer" && n.value == null);
+    assert.equal(flexible.length, 1);
+    assert.equal(widget.children.at(-4), flexible[0]);
+    assert.equal(flexible[0].value, null);
+    assert.match(widget.children.at(-3).value, /^(Built · |Offline · |Try again later)/);
+    assert.ok(flatten(widget.children.at(-1)).some(n => n.value === "Build drafts"));
+    assert.deepEqual(keychainCalls, []);
+    assert.ok(text.some(t => t.startsWith("Scheduled")));
   }
+});
+
+test("disabling draft builds restores the old scheduled widget and tap behavior", async () => {
+  const { widget, text } = await render("small", "scheduled", {
+    source: source.replace('enabled: true,', 'enabled: false,')
+  });
+  assert.equal(widget.url, preview + "/post/next/");
+  assert.ok(!text.includes("Build drafts"));
+  assert.equal(widget.children.at(-2).value, null);
+  assert.match(widget.children.at(-1).value, /^Built · /);
 });
 
 test("independent failures and reuse of the standalone schedule cache", async () => {
@@ -333,7 +381,11 @@ test("all supported panel permutations render and load only required sources", a
   }
   for (const [size, max] of [["small", 1], ["medium", 2], ["large", 4], ["extraLarge", 4], ["extraLargePortrait", 4]]) {
     for (const panels of sequences(max)) {
-      const { text, requests } = await render(size, panels.join(","));
+      const { text, requests, posts, keychainCalls, alerts } = await render(size, panels.join(","));
+      assert.deepEqual(posts, []);
+      assert.deepEqual(keychainCalls, []);
+      assert.deepEqual(alerts, []);
+      assert.equal(text.includes("Build drafts"), panels.includes("scheduled"));
       for (const panel of panels) assert.ok(text.includes(labels[panel]), size + ": " + panels);
       assert.equal(requests.length,
         (panels.some(panel => panel !== "scheduled") ? 3 : 0) +
@@ -361,6 +413,124 @@ test("preview settings work in app", async () => {
   });
   assert.equal(widget.presented, "medium");
   assert.ok(text.includes("Next draft"));
+});
+
+function runAction(action, options = {}) {
+  return render("small", "", {
+    preview: true,
+    queryParameters: { action, ref: "staging", workflow: "untrusted.yml", confirm: "true" },
+    ...options
+  });
+}
+
+test("build action sends exactly one fixed workflow dispatch only after confirmation", async () => {
+  for (const status of [200, 204]) {
+    const result = await runAction("draft-build", {
+      keychain: { [tokenKey]: fakeToken }, choices: [0, 0], dispatchStatus: status
+    });
+    assert.equal(result.widget, undefined);
+    assert.deepEqual(result.requests, [dispatchURL]);
+    assert.equal(result.posts.length, 1);
+    const post = result.posts[0];
+    assert.equal(post.url, dispatchURL);
+    assert.deepEqual(JSON.parse(post.body), { ref: "main" });
+    assert.equal(post.headers.Authorization, "Bearer " + fakeToken);
+    assert.equal(post.redirect(), null);
+    assert.deepEqual(post.alertsBeforeRequest, ["Build drafts?"]);
+    assert.equal(result.alerts.at(-1).title, "Build requested");
+    assert.deepEqual(result.opened, ["https://github.com/zzamboni/zzamboni.org/actions/workflows/build-draft-site.yml"]);
+    assert.ok(!JSON.stringify(result.alerts).includes(fakeToken));
+    assert.equal(result.files.size, 0);
+  }
+});
+
+test("cancelled confirmation, widget refresh, and non-foreground actions cannot dispatch", async () => {
+  const cancelled = await runAction("draft-build", {
+    keychain: { [tokenKey]: fakeToken }, choices: [-1]
+  });
+  assert.equal(cancelled.requests.length, 0);
+  assert.deepEqual(cancelled.keychainCalls, ["contains"]);
+  const background = await render("medium", "history,scheduled", {
+    keychain: { [tokenKey]: fakeToken }, queryParameters: { action: "draft-build", confirm: "true" },
+    runsInApp: true, choices: [0]
+  });
+  assert.equal(background.posts.length, 0);
+  assert.deepEqual(background.keychainCalls, []);
+  assert.deepEqual(background.alerts, []);
+  const other = await runAction("draft-build", { runsInApp: false, choices: [0] });
+  assert.equal(other.posts.length, 0);
+  assert.deepEqual(other.keychainCalls, []);
+  assert.deepEqual(other.alerts, []);
+});
+
+test("token import stores only a valid fine-grained token, clears clipboard and still requires confirmation", async () => {
+  const imported = await runAction("draft-build", { clipboard: fakeToken, choices: [0, -1] });
+  assert.equal(imported.keychain.get(tokenKey), fakeToken);
+  assert.equal(imported.clipboard, "");
+  assert.equal(imported.posts.length, 0);
+  assert.deepEqual(imported.alerts.map(a => a.title), ["GitHub token", "Build drafts?"]);
+  const invalid = await runAction("draft-build", { clipboard: "not-a-token", choices: [0, -1] });
+  assert.equal(invalid.keychain.size, 0);
+  assert.equal(invalid.posts.length, 0);
+  assert.equal(invalid.alerts.at(-1).title, "Invalid token");
+  const cancelled = await runAction("draft-build", { clipboard: fakeToken, choices: [-1] });
+  assert.equal(cancelled.keychain.size, 0);
+  assert.equal(cancelled.clipboard, fakeToken);
+  assert.equal(cancelled.posts.length, 0);
+});
+
+test("small action menu can preview, cancel or manage credentials without dispatching", async () => {
+  const menu = await runAction("scheduled-menu", { choices: [0] });
+  assert.equal(menu.posts.length, 0);
+  assert.deepEqual(menu.opened, [preview + "/post/next/"]);
+  assert.deepEqual(menu.keychainCalls, []);
+  const cancelled = await runAction("scheduled-menu", { choices: [-1] });
+  assert.equal(cancelled.requests.length, 0);
+  const replaced = await runAction("scheduled-menu", {
+    keychain: { [tokenKey]: fakeToken }, clipboard: "github_pat_replacement_fixture",
+    choices: [2, 0, 0, -1]
+  });
+  assert.equal(replaced.keychain.get(tokenKey), "github_pat_replacement_fixture");
+  assert.equal(replaced.requests.length, 0);
+  assert.equal(replaced.clipboard, "");
+  const removed = await runAction("scheduled-menu", {
+    keychain: { [tokenKey]: fakeToken }, choices: [2, 1, -1]
+  });
+  assert.equal(removed.keychain.size, 0);
+  assert.equal(removed.posts.length, 0);
+  const built = await runAction("scheduled-menu", {
+    keychain: { [tokenKey]: fakeToken }, choices: [1, 0, -1]
+  });
+  assert.equal(built.posts.length, 1);
+  assert.deepEqual(built.posts[0].alertsBeforeRequest, ["Scheduled posts", "Build drafts?"]);
+});
+
+test("authorization errors and ambiguous network failures never retry or leak credentials", async () => {
+  for (const [options, title] of [
+    [{ dispatchStatus: 403 }, "Build request failed"],
+    [{ dispatchStatus: 503 }, "Request not confirmed"],
+    [{ dispatchFailure: true }, "Request not confirmed"],
+    [{ dispatchStatus: 307 }, "Request not confirmed"]
+  ]) {
+    const result = await runAction("draft-build", {
+      ...options, keychain: { [tokenKey]: fakeToken }, choices: [0, -1]
+    });
+    assert.deepEqual(result.requests, [dispatchURL]);
+    assert.equal(result.posts.length, 1);
+    assert.equal(result.alerts.at(-1).title, title);
+    assert.ok(!JSON.stringify(result.alerts).includes(fakeToken));
+    assert.ok(!JSON.stringify(result.alerts).includes("Sensitive request details"));
+  }
+});
+
+test("disabled draft actions never access credentials or dispatch", async () => {
+  const result = await runAction("draft-build", {
+    source: source.replace('enabled: true,', 'enabled: false,'),
+    keychain: { [tokenKey]: fakeToken }, choices: [0]
+  });
+  assert.deepEqual(result.requests, []);
+  assert.deepEqual(result.keychainCalls, []);
+  assert.equal(result.alerts.at(-1).title, "Draft builds disabled");
 });
 
 module.exports = { render };

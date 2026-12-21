@@ -27,6 +27,13 @@ const SETTINGS = {
   schedulePath: "/scheduled.json",
   schedulePreviewSite: "https://draft-zzamboni.netlify.app",
   scheduleRefreshMinutes: 15,
+  draftBuild: {
+    enabled: true,
+    owner: "zzamboni",
+    repository: "zzamboni.org",
+    workflow: "build-draft-site.yml",
+    ref: "main"
+  },
   historyMonths: 6,
   heatmapWeeks: 12,
   timeZone: "Europe/Zurich",
@@ -1129,6 +1136,202 @@ function largeWidget(stats, data) {
 }
 
 
+// ── Interactive draft build ──────────────────
+
+function scriptActionURL(action) {
+  const url = URLScheme.forRunningScript();
+  return url + (url.includes("?") ? "&" : "?") + "action=" + encodeURIComponent(action);
+}
+
+function draftBuildKey() {
+  const { owner, repository } = SETTINGS.draftBuild;
+  return "blog-draft-build-token:" + owner + "/" + repository;
+}
+
+function draftWorkflowPath() {
+  const { owner, repository, workflow } = SETTINGS.draftBuild;
+  return [owner, repository].map(encodeURIComponent).join("/") +
+    "/actions/workflows/" + encodeURIComponent(workflow);
+}
+
+async function actionMessage(title, message) {
+  const alert = new Alert();
+  alert.title = title;
+  alert.message = message;
+  alert.addAction("Done");
+  await alert.presentAlert();
+}
+
+async function importDraftToken() {
+  const { owner, repository } = SETTINGS.draftBuild;
+  const alert = new Alert();
+  alert.title = "GitHub token";
+  alert.message = "Copy a fine-grained GitHub token restricted to " +
+    owner + "/" + repository + " with Actions: Read and write. " +
+    "The token will be saved in Keychain and removed from the clipboard.";
+  alert.addAction("Import from clipboard");
+  alert.addCancelAction("Cancel");
+  if (await alert.presentAlert() !== 0) return false;
+
+  const token = (Pasteboard.pasteString() || "").trim();
+  if (!/^github_pat_[A-Za-z0-9_]+$/.test(token)) {
+    await actionMessage("Invalid token", "Copy a fine-grained GitHub personal access token and try again.");
+    return false;
+  }
+  Keychain.set(draftBuildKey(), token);
+  try {
+    Pasteboard.copyString("");
+  } catch (_) {
+    await actionMessage("Token saved", "Please clear the token from your clipboard manually.");
+  }
+  return true;
+}
+
+async function manageDraftToken() {
+  const key = draftBuildKey();
+  if (!Keychain.contains(key)) {
+    if (await importDraftToken()) {
+      await actionMessage("Token saved", "Build drafts is ready to use.");
+    }
+    return;
+  }
+  const alert = new Alert();
+  alert.title = "Manage GitHub token";
+  alert.message = "Replace or remove the saved draft build token. This does not request a build.";
+  alert.addAction("Replace token");
+  alert.addDestructiveAction("Remove token");
+  alert.addCancelAction("Cancel");
+  const choice = await alert.presentAlert();
+  if (choice === 0) {
+    if (await importDraftToken()) await actionMessage("Token saved", "Build drafts is ready to use.");
+  } else if (choice === 1) {
+    Keychain.remove(key);
+    await actionMessage("Token removed", "To revoke it on GitHub, use your personal access token settings.");
+  }
+}
+
+async function showBuildResult(title, message) {
+  const alert = new Alert();
+  alert.title = title;
+  alert.message = message;
+  alert.addAction("View workflow");
+  alert.addCancelAction("Done");
+  if (await alert.presentAlert() === 0) {
+    Safari.open("https://github.com/" + draftWorkflowPath());
+  }
+}
+
+async function requestDraftBuild() {
+  const key = draftBuildKey();
+  if (!Keychain.contains(key) && !(await importDraftToken())) return;
+
+  const { owner, repository, workflow, ref } = SETTINGS.draftBuild;
+  const alert = new Alert();
+  alert.title = "Build drafts?";
+  alert.message = "Run " + workflow + " on " + owner + "/" + repository +
+    " (" + ref + ")? This will request a Netlify draft build and may consume build minutes.";
+  alert.addAction("Build drafts");
+  alert.addAction("Manage GitHub token");
+  alert.addCancelAction("Cancel");
+  const choice = await alert.presentAlert();
+  if (choice === 1) {
+    await manageDraftToken();
+    return;
+  }
+  if (choice !== 0) return;
+
+  // Only this explicit confirmation can reach the POST. No retries
+  // and no redirects: an ambiguous response could already mean a build.
+  const request = new Request("https://api.github.com/repos/" + draftWorkflowPath() + "/dispatches");
+  request.method = "POST";
+  request.timeoutInterval = 15;
+  request.onRedirect = () => null;
+  request.headers = {
+    "Authorization": "Bearer " + Keychain.get(key),
+    "Accept": "application/vnd.github+json",
+    "Content-Type": "application/json",
+    "X-GitHub-Api-Version": "2026-03-10",
+    "User-Agent": "Scriptable-Blog-Publishing-Tracker"
+  };
+  request.body = JSON.stringify({ ref });
+
+  let status;
+  try {
+    await request.loadString();
+    status = request.response.statusCode;
+  } catch (_) {
+    // Never display or log request errors or response bodies, which
+    // could contain sensitive data. Verify before manually retrying.
+    await showBuildResult("Request not confirmed",
+      "GitHub may have accepted the request. Check the workflow before trying again.");
+    return;
+  }
+
+  if (status === 200 || status === 204) {
+    await showBuildResult("Build requested",
+      "GitHub accepted the workflow dispatch. The draft site will update after Netlify finishes building.");
+  } else if ([401, 403, 404].includes(status)) {
+    await showBuildResult("Build request failed", "GitHub returned HTTP " + status +
+      ". Check the token's expiration, repository access and Actions write permission, and the workflow name. " +
+      "Use Manage GitHub token to replace it.");
+  } else if (!Number.isInteger(status) || status >= 500 || (status >= 300 && status < 400)) {
+    await showBuildResult("Request not confirmed",
+      "Check the workflow before trying again; a build may already have been requested.");
+  } else {
+    await showBuildResult("Build request failed", "GitHub returned HTTP " + status +
+      ". Check the workflow before trying again.");
+  }
+}
+
+async function runDraftAction(action) {
+  // URL parameters only select the UI. They never supply a credential,
+  // workflow target, branch, confirmation or arbitrary request body.
+  if (!SETTINGS.draftBuild.enabled) {
+    await actionMessage("Draft builds disabled", "Enable draftBuild in SETTINGS to use this action.");
+    return;
+  }
+  if (action === "draft-build") {
+    await requestDraftBuild();
+  } else if (action === "scheduled-menu") {
+    const alert = new Alert();
+    alert.title = "Scheduled posts";
+    alert.addAction("Preview next post");
+    alert.addAction("Build drafts");
+    alert.addAction("Manage GitHub token");
+    alert.addCancelAction("Cancel");
+    const choice = await alert.presentAlert();
+    if (choice === 0) {
+      const schedule = await getSchedule();
+      const next = upcomingPosts(schedule)[0];
+      if (next) Safari.open(schedulePreview(next));
+      else await actionMessage("Scheduled posts",
+        schedule.unavailable ? "Schedule unavailable" : "No upcoming posts");
+    } else if (choice === 1) {
+      await requestDraftBuild();
+    } else if (choice === 2) {
+      await manageDraftToken();
+    }
+  }
+}
+
+function addDraftBuildButton(parent, small) {
+  parent.addSpacer(3);
+  const row = parent.addStack();
+  row.spacing = 0;
+  row.centerAlignContent();
+  row.setPadding(2, 5, 2, 5);
+  row.cornerRadius = 4;
+  row.backgroundColor = new Color(COLORS.article, 0.12);
+  row.addSpacer();
+  const icon = row.addImage(SFSymbol.named("play.fill").image);
+  icon.imageSize = new Size(8, 8);
+  icon.tintColor = new Color(COLORS.article);
+  row.addSpacer(4);
+  addText(row, "Build drafts", 10, COLORS.article, "medium");
+  row.addSpacer();
+  row.url = scriptActionURL(small ? "scheduled-menu" : "draft-build");
+}
+
 // ── Configurable panels ─────────────────────
 
 const DEFAULT_PANELS = {
@@ -1173,9 +1376,13 @@ function addScheduledPanel(parent, data, { compact, limit, pinStatus = false }) 
       11, data.unavailable ? COLORS.photo : COLORS.secondary);
   }
 
-  // Extra local-time lines need more room in a narrow column.
+  // Reserve a row for the build control in short panels. Extra
+  // local-time lines need more room in a narrow column.
+  const showBuild = SETTINGS.draftBuild.enabled;
+  if (showBuild && limit === 3) limit = 2;
+  if (showBuild && compact && limit > 3) limit--;
   if (compact && posts.slice(0, limit).some(post => scheduleTiming(post, true).local)) {
-    limit = Math.min(limit, limit > 3 ? 4 : 2);
+    limit = Math.min(limit, limit > 3 ? 4 : showBuild ? 1 : 2);
   }
 
   for (const post of posts.slice(0, limit)) {
@@ -1205,6 +1412,8 @@ function addScheduledPanel(parent, data, { compact, limit, pinStatus = false }) 
   } else if (pinStatus) {
     addText(parent, "Try again later", 9, COLORS.secondary);
   }
+
+  if (showBuild) addDraftBuildButton(parent, pinStatus);
 }
 
 function addRecentPanel(parent, stats, limit) {
@@ -1284,8 +1493,12 @@ function customWidget(size, panels, model) {
 
   // Small widgets have only one tap target.
   if (smallScheduled) {
-    const next = upcomingPosts(model.schedule)[0];
-    if (next) widget.url = schedulePreview(next);
+    if (SETTINGS.draftBuild.enabled) {
+      widget.url = scriptActionURL("scheduled-menu");
+    } else {
+      const next = upcomingPosts(model.schedule)[0];
+      if (next) widget.url = schedulePreview(next);
+    }
   } else if (small && panels[0] === "recent" && model.stats?.lastArticle) {
     widget.url = model.stats.lastArticle.url;
   }
@@ -1395,67 +1608,82 @@ function errorWidget(error) {
 
 // ── Main ────────────────────────────────────
 
-const requestedSize = config.runsInWidget
-  ? config.widgetFamily
-  : SETTINGS.previewSize;
-const size = Object.prototype.hasOwnProperty.call(PANEL_LIMITS, requestedSize)
-  ? requestedSize : "small";
+async function renderWidget() {
+  const requestedSize = config.runsInWidget
+    ? config.widgetFamily
+    : SETTINGS.previewSize;
+  const size = Object.prototype.hasOwnProperty.call(PANEL_LIMITS, requestedSize)
+    ? requestedSize : "small";
 
-let widget;
+  let widget;
 
-try {
-  const parameter = config.runsInWidget
-    ? args.widgetParameter : SETTINGS.previewParameter;
-  const panels = parsePanels(parameter, size);
-  const legacy = ["small", "medium", "large"].includes(size) &&
-    panels.join(",") === DEFAULT_PANELS[size].join(",");
+  try {
+    const parameter = config.runsInWidget
+      ? args.widgetParameter : SETTINGS.previewParameter;
+    const panels = parsePanels(parameter, size);
+    const legacy = ["small", "medium", "large"].includes(size) &&
+      panels.join(",") === DEFAULT_PANELS[size].join(",");
 
-  if (legacy) {
-    // Preserve the original layouts exactly, including their spacing.
-    const data = await getPosts();
-    const stats = statistics(data.posts);
+    if (legacy) {
+      // Preserve the original layouts exactly, including their spacing.
+      const data = await getPosts();
+      const stats = statistics(data.posts);
 
-    if (size === "large") {
-      widget = largeWidget(stats, data);
-    } else if (size === "medium") {
-      widget = mediumWidget(stats, data);
+      if (size === "large") {
+        widget = largeWidget(stats, data);
+      } else if (size === "medium") {
+        widget = mediumWidget(stats, data);
+      } else {
+        widget = smallWidget(stats, data);
+      }
     } else {
-      widget = smallWidget(stats, data);
+      // Each data source is loaded once, only when needed. A failure
+      // in one source does not prevent rendering the other panels.
+      const [publishing, schedule] = await Promise.all([
+        panels.some(panel => panel !== "scheduled")
+          ? getPosts().then(activity => ({
+              activity, stats: statistics(activity.posts)
+            })).catch(error => {
+              console.warn(String(error));
+              return { activity: null, stats: null };
+            })
+          : Promise.resolve({ activity: null, stats: null }),
+        panels.includes("scheduled") ? getSchedule() : Promise.resolve(null)
+      ]);
+      widget = customWidget(size, panels, { ...publishing, schedule });
     }
-  } else {
-    // Each data source is loaded once, only when needed. A failure
-    // in one source does not prevent rendering the other panels.
-    const [publishing, schedule] = await Promise.all([
-      panels.some(panel => panel !== "scheduled")
-        ? getPosts().then(activity => ({
-            activity, stats: statistics(activity.posts)
-          })).catch(error => {
-            console.warn(String(error));
-            return { activity: null, stats: null };
-          })
-        : Promise.resolve({ activity: null, stats: null }),
-      panels.includes("scheduled") ? getSchedule() : Promise.resolve(null)
-    ]);
-    widget = customWidget(size, panels, { ...publishing, schedule });
+  } catch (error) {
+    widget = errorWidget(error);
   }
-} catch (error) {
-  widget = errorWidget(error);
+
+  Script.setWidget(widget);
+
+  if (!config.runsInWidget) {
+    if (size === "extraLargePortrait") {
+      await widget.presentExtraLargePortrait();
+    } else if (size === "extraLarge") {
+      await widget.presentExtraLarge();
+    } else if (size === "large") {
+      await widget.presentLarge();
+    } else if (size === "medium") {
+      await widget.presentMedium();
+    } else {
+      await widget.presentSmall();
+    }
+  }
 }
 
-Script.setWidget(widget);
-
-if (!config.runsInWidget) {
-  if (size === "extraLargePortrait") {
-    await widget.presentExtraLargePortrait();
-  } else if (size === "extraLarge") {
-    await widget.presentExtraLarge();
-  } else if (size === "large") {
-    await widget.presentLarge();
-  } else if (size === "medium") {
-    await widget.presentMedium();
-  } else {
-    await widget.presentSmall();
+const action = args.queryParameters?.action;
+if (config.runsInApp && !config.runsInWidget &&
+    ["draft-build", "scheduled-menu"].includes(action)) {
+  try {
+    await runDraftAction(action);
+  } catch (_) {
+    await actionMessage("Action not completed",
+      "Check the workflow before trying a build again. No request will be retried automatically.");
   }
+} else {
+  await renderWidget();
 }
 
 Script.complete();

@@ -43,7 +43,23 @@ Choose up to one panel for small, two for medium, and four for large and both ex
 | Extra large (landscape) | =history,heatmap,scheduled,recent= | Wider two-by-two grid |
 | Extra large (portrait) | =history,heatmap,scheduled,recent= | Goal and graph / activity; upcoming posts and recent articles below |
 
-For an in-app preview, change =previewSize= (=small=, =medium=, =large=, =extraLarge=, or =extraLargePortrait=) and =previewParameter= in =SETTINGS=. The extra-large previews require a compatible device and Scriptable version. The scheduled panel uses =schedulePath= on the configured site (default =/scheduled.json=), =schedulePreviewSite= for draft links, and the same independent offline cache as Scheduled Posts. It shows times in the configured home time zone and, if different, the device's local time. Compact columns may show fewer titles to fit the available space; the heading always shows the total number of future posts. Amber timestamps mark posts due within 24 hours. Tap a title to open its draft preview; a small scheduled widget opens the next draft. Widgets with a scheduled panel request a faster refresh (15 minutes by default). Only the feeds needed by the selected panels are fetched, and unavailable data in one panel does not prevent the others from working.
+For an in-app preview, change =previewSize= (=small=, =medium=, =large=, =extraLarge=, or =extraLargePortrait=) and =previewParameter= in =SETTINGS=. The extra-large previews require a compatible device and Scriptable version. The scheduled panel uses =schedulePath= on the configured site (default =/scheduled.json=), =schedulePreviewSite= for draft links, and the same independent offline cache as Scheduled Posts. It shows times in the configured home time zone and, if different, the device's local time. Compact columns may show fewer titles to fit the available space; the heading always shows the total number of future posts. Amber timestamps mark posts due within 24 hours. Tap a title to open its draft preview on medium and larger widgets; the small scheduled widget has one tap target and opens an action menu. Widgets with a scheduled panel request a faster refresh (15 minutes by default). Only the feeds needed by the selected panels are fetched, and unavailable data in one panel does not prevent the others from working.
+
+** Build drafts from the scheduled panel
+
+The =Build drafts= control requests a run of [[https://github.com/zzamboni/zzamboni.org/actions/workflows/build-draft-site.yml][Build draft site]] on =main=. GitHub triggers the existing workflow, which requests a Netlify draft deployment. No Netlify build hook or token is needed on the phone.
+
+Initial setup:
+
+1. Create a [[https://github.com/settings/personal-access-tokens/new][fine-grained GitHub personal access token]], with an expiration date, resource owner =zzamboni=, access to only =zzamboni.org=, and repository permission *Actions: Read and write*. No other optional permissions are needed. Actions write is repository-wide, not scoped to a single workflow.
+2. Copy the token to the clipboard. Tap =Build drafts= (on the small widget, tap the widget and select =Build drafts=), then select =Import from clipboard=. The script stores the token in the iOS Keychain under a repository-specific key and clears the clipboard. Never put a token in the script, widget parameter, repository, or URL.
+3. Confirm the build when prompted. The script sends one workflow-dispatch request to the GitHub API. An acceptance message means the workflow was queued, not that the Netlify site has finished deploying. Use =View workflow= to check its progress.
+
+A medium or larger widget has individual draft links and a separate build button. A small widget opens a menu for =Preview next post=, =Build drafts=, or =Manage GitHub token=. Token replacement/removal is also available from the build confirmation dialog. Removing the local token does not revoke it in GitHub; revoke it there if necessary.
+
+The control is available even when the scheduled queue is empty or offline. Compact panels may show fewer posts to fit the build control. Widget refreshes and previews do not read the token or trigger builds; only a foreground action followed by explicit confirmation can dispatch. The script never retries a POST, since a lost response may already mean a billable build was requested. Check the workflow before manually retrying after an uncertain result.
+
+The =draftBuild= settings configure the owner, repository, workflow filename, and branch. Set =draftBuild.enabled= to false to hide the control and restore the original small widget's next-post tap behavior. Review the configuration for your own blog before enabling it. As with any Scriptable credential, only install and sync scripts from repositories you trust.
 
 * Scheduled Posts
 
