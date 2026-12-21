@@ -1162,7 +1162,7 @@ function parsePanels(parameter, size) {
   return panels;
 }
 
-function addScheduledPanel(parent, data, { compact, limit }) {
+function addScheduledPanel(parent, data, { compact, limit, pinStatus = false }) {
   const posts = upcomingPosts(data);
   addText(parent, data.unavailable ? "Scheduled" : "Scheduled · " + posts.length,
     compact ? 12 : 13, COLORS.article, "bold");
@@ -1193,11 +1193,17 @@ function addScheduledPanel(parent, data, { compact, limit }) {
     parent.addSpacer(compact ? 3 : 4);
   }
 
+  // Match the standalone scheduler: put the flexible space between
+  // the queue and the footer, rather than after the whole widget.
+  if (pinStatus) parent.addSpacer(null);
+
   if (!data.unavailable) {
     addText(parent,
       (data.cached ? "Offline · " : "Built · ") +
         scheduleStamp(new Date(data.generated), localZone),
       9, data.cached ? COLORS.photo : COLORS.secondary);
+  } else if (pinStatus) {
+    addText(parent, "Try again later", 9, COLORS.secondary);
   }
 }
 
@@ -1257,6 +1263,7 @@ function customWidget(size, panels, model) {
   const widget = baseWidget();
   widget.spacing = 0;
   const small = size === "small";
+  const smallScheduled = small && panels[0] === "scheduled";
   const portrait = size === "extraLargePortrait";
   const landscape = size === "extraLarge";
   const extraLarge = portrait || landscape;
@@ -1276,17 +1283,25 @@ function customWidget(size, panels, model) {
   }
 
   // Small widgets have only one tap target.
-  if (small && panels[0] === "scheduled") {
+  if (smallScheduled) {
     const next = upcomingPosts(model.schedule)[0];
     if (next) widget.url = schedulePreview(next);
   } else if (small && panels[0] === "recent" && model.stats?.lastArticle) {
     widget.url = model.stats.lastArticle.url;
   }
 
-  // Keep the scheduled view top-aligned, even with a short queue.
-  if (small && panels[0] !== "scheduled") widget.addSpacer();
+  if (small && !smallScheduled) widget.addSpacer();
   addHeader(widget, model.activity || {}, small);
   widget.addSpacer(5);
+
+  // The small scheduler anchors the header and queue at the top
+  // and the build/cache status at the bottom, like the standalone view.
+  if (smallScheduled) {
+    addScheduledPanel(widget, model.schedule, {
+      compact: true, limit: 2, pinStatus: true
+    });
+    return widget;
+  }
 
   function pair(names, tall = false) {
     const row = widget.addStack();

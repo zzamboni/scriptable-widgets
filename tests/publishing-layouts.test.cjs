@@ -259,9 +259,23 @@ test("schedule-only small widget is top-aligned, avoids RSS and opens the next d
   assert.deepEqual(requests, [site + "/scheduled.json"]);
   assert.equal(widget.url, preview + "/post/next/");
   assert.equal(widget.children[0].kind, "stack");
-  assert.equal(widget.children.at(-1).kind, "spacer");
-  assert.equal(widget.children.at(-1).value, undefined);
+  const flexible = widget.children.filter(n => n.kind === "spacer" && n.value == null);
+  assert.equal(flexible.length, 1);
+  assert.equal(widget.children.at(-2), flexible[0]);
+  assert.equal(flexible[0].value, null);
+  assert.ok(widget.children.at(-1).value.startsWith("Built · "));
   assert.ok(text.includes("Scheduled · 2"));
+  for (const options of [
+    { schedule: { generated: schedule.generated, posts: [] } },
+    { scheduleFailure: true },
+    { scheduleFailure: true, files: { [scheduleCache]: JSON.stringify(schedule) } }
+  ]) {
+    const { widget: alternate } = await render("small", "scheduled", options);
+    assert.equal(alternate.children[0].kind, "stack");
+    assert.equal(alternate.children.at(-2).kind, "spacer");
+    assert.equal(alternate.children.at(-2).value, null);
+    assert.match(alternate.children.at(-1).value, /^(Built · |Offline · |Try again later)/);
+  }
 });
 
 test("independent failures and reuse of the standalone schedule cache", async () => {
