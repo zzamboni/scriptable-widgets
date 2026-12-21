@@ -17,6 +17,10 @@ Track publishing activity on a Hugo blog using public RSS feeds, without credent
 
 The script requires =/post/index.xml= and both configured =/tags/<tag>/index.xml= feeds. If fetching fails, it uses cached data when available. Historical counts are only as complete as the RSS feeds; a zero may indicate missing history. The cache is shared by instances of this script.
 
+* Scheduled Posts
+
+Shows upcoming articles from [[https://zzamboni.org/scheduled.json][zzamboni.org]] in Zürich and local time. Run the script for the full queue or use a medium or large widget. Tap a title to open the draft preview. Run Sync Widgets twice when upgrading from a version without Scheduled Posts, since the updater replaces itself last.
+
 * Netlify Build Minutes
 
 | Small                              | Medium                              |
@@ -69,6 +73,7 @@ Sync the visible snapshot folder with your existing vault synchronization and ba
 Download the packaged script on your iPhone and open or share it with Scriptable:
 
 - [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/widgets/Blog%20Publishing%20Tracker.scriptable][Blog Publishing Tracker]]
+- [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/widgets/Scheduled%20Posts.scriptable][Scheduled Posts]]
 - [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/widgets/Netlify%20usage.scriptable][Netlify usage]]
 - [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/scripts/Archive%20to%20Obsidian.scriptable][Archive to Obsidian]]
 - [[https://raw.githubusercontent.com/zzamboni/scriptable-widgets/main/scripts/Backup%20Obsidian%20Config.scriptable][Backup Obsidian Config]]

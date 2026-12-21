@@ -10,6 +10,7 @@ const SETTINGS = {
   // Update the running updater last; the new code takes effect on the next run.
   scripts: [
     "widgets/Blog Publishing Tracker.js",
+    "widgets/Scheduled Posts.js",
     "widgets/Netlify usage.js",
     "scripts/Archive to Obsidian.js",
     { source: "scripts/Archive to Obsidian.js", name: "Capture to Obsidian.js" },
