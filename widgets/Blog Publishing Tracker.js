@@ -1344,7 +1344,7 @@ function parsePanels(parameter, size) {
   return panels;
 }
 
-function addScheduledPanel(parent, data, { compact, limit, pinStatus = false }) {
+function addScheduledPanel(parent, data, { compact, limit, pinStatus = false, lineBudget = null }) {
   const posts = upcomingPosts(data);
   addText(parent, data.unavailable ? "Scheduled" : "Scheduled · " + posts.length,
     compact ? 12 : 13, COLORS.article, "bold");
@@ -1358,20 +1358,30 @@ function addScheduledPanel(parent, data, { compact, limit, pinStatus = false }) 
   // Reserve a row for the build control in short panels. Extra
   // local-time lines need more room in a narrow column.
   const showBuild = SETTINGS.draftBuild.enabled;
-  if (showBuild && limit === 3) limit = 2;
-  if (showBuild && compact && limit > 3) limit--;
-  if (compact && posts.slice(0, limit).some(post => scheduleTiming(post, true).local)) {
-    limit = Math.min(limit, limit > 3 ? 4 : showBuild ? 1 : 2);
+  if (lineBudget === null) {
+    if (showBuild && limit === 3) limit = 2;
+    if (showBuild && compact && limit > 3) limit--;
+    if (compact && posts.slice(0, limit).some(post => scheduleTiming(post, true).local)) {
+      limit = Math.min(limit, limit > 3 ? 4 : showBuild ? 1 : 2);
+    }
   }
 
+  // A dedicated small widget has more vertical room than a compact
+  // column. Count each title, home time and optional local-time line
+  // rather than hiding the second post whenever a local time is shown.
+  let remainingLines = lineBudget ?? Infinity;
   for (const post of posts.slice(0, limit)) {
+    const timing = scheduleTiming(post, compact);
+    const lines = timing.local ? 3 : 2;
+    if (lines > remainingLines) break;
+    remainingLines -= lines;
+
     const row = parent.addStack();
     row.layoutVertically();
     row.spacing = compact ? 0 : 1;
     row.url = schedulePreview(post);
 
     addText(row, post.title, compact ? 11 : 12, COLORS.primary, "semibold");
-    const timing = scheduleTiming(post, compact);
     const color = Date.parse(post.publishDate) - now < 86400000
       ? COLORS.photo : COLORS.secondary;
     addText(row, timing.main, compact ? 9 : 10, color);
@@ -1491,7 +1501,7 @@ function customWidget(size, panels, model) {
   // and the build/cache status at the bottom, like the standalone view.
   if (smallScheduled) {
     addScheduledPanel(widget, model.schedule, {
-      compact: true, limit: 2, pinStatus: true
+      compact: true, limit: 3, pinStatus: true, lineBudget: 6
     });
     return widget;
   }

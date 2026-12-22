@@ -342,6 +342,38 @@ test("small scheduled widget keeps top alignment and separate article/build URLs
   }
 });
 
+test("small schedule fills its queue space with up to three posts or two with local times", async () => {
+  const previous = process.env.TZ;
+  const fourPosts = {
+    generated: schedule.generated,
+    posts: Array.from({ length: 4 }, (_, i) => ({
+      title: "Scheduled draft " + i, permalink: "/post/draft-" + i + "/",
+      publishDate: new Date(time + (i + 1) * 86400000).toISOString()
+    })).reverse()
+  };
+  try {
+    for (const [zone, expectedCount] of [["Europe/Zurich", 3], ["America/Mexico_City", 2]]) {
+      process.env.TZ = zone;
+      const { widget, text, posts, keychainCalls } = await render("small", "scheduled", { schedule: fourPosts });
+      assert.ok(text.includes("Scheduled · 4"));
+      assert.deepEqual(text.filter(t => t.startsWith("Scheduled draft ")),
+        Array.from({ length: expectedCount }, (_, i) => "Scheduled draft " + i));
+      assert.equal(text.filter(t => t.endsWith(" local")).length,
+        zone === "Europe/Zurich" ? 0 : expectedCount);
+      assert.equal(widget.children.at(-4).value, null);
+      assert.match(widget.children.at(-3).value, /^Built · /);
+      assert.equal(widget.children.at(-1).url, scriptURL + "&action=draft-build");
+      for (let i = 0; i < expectedCount; i++) {
+        assert.ok(flatten(widget).some(n => n.url === preview + "/post/draft-" + i + "/"));
+      }
+      assert.deepEqual(posts, []);
+      assert.deepEqual(keychainCalls, []);
+    }
+  } finally {
+    process.env.TZ = previous;
+  }
+});
+
 test("disabling draft builds restores the old scheduled widget and tap behavior", async () => {
   const { widget, text } = await render("small", "scheduled", {
     source: source.replace('enabled: true,', 'enabled: false,')
