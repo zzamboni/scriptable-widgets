@@ -238,6 +238,47 @@ test("large layout places the third panel beneath the two columns", async () => 
     .some(n => n.value === "Scheduled · 2"));
 });
 
+test("tall widgets stack recent and scheduled lists at full width in parameter order", async () => {
+  const manyArticles = Array.from({ length: 8 }, (_, i) => ({
+    title: "Article " + i, link: site + "/post/article-" + i + "/",
+    pubDate: new Date(time - (i + 1) * 86400000).toISOString()
+  }));
+  const manySchedule = {
+    generated: schedule.generated,
+    posts: Array.from({ length: 8 }, (_, i) => ({
+      title: "Draft " + i, permalink: "/post/draft-" + i + "/",
+      publishDate: new Date(time + (i + 1) * 86400000).toISOString()
+    }))
+  };
+
+  for (const [size, recentCount, scheduledCount] of [
+    ["large", 3, 4], ["extraLargePortrait", 6, 6]
+  ]) {
+    for (const parameter of ["recent,scheduled", "scheduled,recent"]) {
+      const { widget, text, requests } = await render(size, parameter, {
+        articles: manyArticles, schedule: manySchedule
+      });
+      assert.equal(widget.children.filter(n => n.alignment === "top").length, 0);
+      const headings = widget.children.filter(n =>
+        n.value === "RECENT ARTICLES" || n.value === "Scheduled · 8"
+      ).map(n => n.value);
+      assert.deepEqual(headings, parameter.startsWith("recent")
+        ? ["RECENT ARTICLES", "Scheduled · 8"] : ["Scheduled · 8", "RECENT ARTICLES"]);
+      assert.equal(text.filter(t => /^Article \d+$/.test(t)).length, recentCount);
+      assert.equal(text.filter(t => /^Draft \d+$/.test(t)).length, scheduledCount);
+      assert.ok(widget.children.some(n => n.url === site + "/post/article-0"));
+      assert.ok(widget.children.some(n => n.url === preview + "/post/draft-0/"));
+      assert.ok(widget.children.some(n => n.url === scriptURL + "&action=draft-build"));
+      assert.equal(requests.length, 4);
+    }
+  }
+
+  for (const size of ["medium", "extraLarge"]) {
+    const { widget } = await render(size, "recent,scheduled");
+    assert.equal(widget.children.filter(n => n.alignment === "top").length, 1);
+  }
+});
+
 test("large and landscape extra-large place four panels in a two-by-two grid", async () => {
   for (const [size, widths] of [
     ["large", [144, 1, 140]], ["extraLarge", [246, 1, 242]]

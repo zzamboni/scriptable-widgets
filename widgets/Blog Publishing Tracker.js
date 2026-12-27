@@ -1543,6 +1543,15 @@ function customWidget(size, panels, model) {
     fullPanel(panels[0], small ? 2 : portrait ? 8 : large ? 7 : 3,
       large ? 100 : 46, large ? 270 : 140, pinStatus);
     if (pinStatus) return widget;
+  } else if ((size === "large" || portrait) && panels.length === 2 &&
+    panels.includes("recent") && panels.includes("scheduled")) {
+    // Two article lists benefit more from full-width titles than
+    // side-by-side columns on the taller, phone-width widget families.
+    // Keep the requested order and leave mixed-panel grids unchanged.
+    const limit = portrait ? 6 : 4;
+    fullPanel(panels[0], limit, 46, 180);
+    widget.addSpacer(12);
+    fullPanel(panels[1], limit, 46, 180);
   } else {
     pair(panels.slice(0, 2), large && panels.length === 2);
 

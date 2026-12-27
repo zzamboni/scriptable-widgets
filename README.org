@@ -29,7 +29,7 @@ Edit a Scriptable widget on your Home Screen, select Blog Publishing Tracker as 
 | =scheduled= | Upcoming posts, publishing times and countdowns     |
 | =recent=    | Recent published articles                           |
 
-Choose up to one panel for small, two for medium, and four for large and both extra-large sizes. Names are case-insensitive, spaces around names are ignored, and duplicates or unknown names display a configuration error. An empty parameter (or the default panel sequence) preserves the original small, medium and large layouts; both extra-large sizes default to all four panels in the order =history,heatmap,scheduled,recent=. With four panels, large and landscape extra-large use two rows of two panels; portrait extra-large uses two panels at the top followed by two full-width panels.
+Choose up to one panel for small, two for medium, and four for large and both extra-large sizes. Names are case-insensitive, spaces around names are ignored, and duplicates or unknown names display a configuration error. An empty parameter (or the default panel sequence) preserves the original small, medium and large layouts; both extra-large sizes default to all four panels in the order =history,heatmap,scheduled,recent=. With four panels, large and landscape extra-large use two rows of two panels; portrait extra-large uses two panels at the top followed by two full-width panels. When only =recent= and =scheduled= are selected in a large or portrait extra-large widget, they occupy two full-width rows, in the requested order.
 
 | Size   | Example                      | Layout                                  |
 |--------+------------------------------+-----------------------------------------|
@@ -37,6 +37,7 @@ Choose up to one panel for small, two for medium, and four for large and both ex
 | Medium | =history,scheduled=          | Goal and graph / upcoming posts         |
 | Medium | =scheduled,history=          | Upcoming posts / goal and graph         |
 | Medium | =heatmap,scheduled=          | Activity and counts / upcoming posts    |
+| Large  | =recent,scheduled=           | Recent articles above scheduled posts   |
 | Large  | =history,scheduled,recent=   | Goal and graph / upcoming posts; recent articles below |
 | Large  | =history,heatmap,scheduled=  | Goal and graph / activity; upcoming posts below |
 | Large  | =history,heatmap,scheduled,recent= | Two rows of two panels |
