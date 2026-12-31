@@ -213,11 +213,66 @@ function cleanPageTitle(value) {
   }).replace(/\s+/g, " ").trim();
 }
 
-function pageTitle(html) {
+// Some apps share web links as plain text rather than as URL input.
+// Promote standalone HTTP(S) links, and Reddit's "Reddit: <link>" format.
+// Leave accompanying text intact and never scan file or image captions.
+function sharedLinkInputs(urls, texts) {
+  const links = [...new Set(urls)];
+  const remaining = [];
+  for (const text of texts) {
+    const lines = [];
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      const match = trimmed.match(/^(https?:\/\/[^\s<>]+|<https?:\/\/[^\s<>]+>)$/i);
+      const reddit = trimmed.match(/^Reddit\s*:?\s+(https?:\/\/[^\s<>]+)$/i);
+      const url = match ? match[1].replace(/^<|>$/g, "") :
+        reddit && isRedditURL(reddit[1]) ? reddit[1] : "";
+      if (url) {
+        if (!links.includes(url)) links.push(url);
+      } else {
+        lines.push(line);
+      }
+    }
+    const rest = lines.join("\n");
+    if (rest.trim()) remaining.push(rest);
+  }
+  if (!links.length) return { urls, texts };
+  // A generic app label adds nothing to a Reddit link capture.
+  return {
+    urls: links,
+    texts: links.some(isRedditURL)
+      ? remaining.filter(text => !/^Reddit$/i.test(text.trim()))
+      : remaining
+  };
+}
+
+function isRedditURL(url) {
+  return /^https?:\/\/(?:(?:[\w-]+\.)*reddit\.com|redd\.it)(?=[:/?#]|$)/i.test(url);
+}
+
+function genericRedditTitle(title) {
+  return /^(?:reddit(?:\.com)?(?:\s*[-–—:|]\s*(?:dive into anything|the heart of the internet))?|dive into anything|the heart of the internet)$/i.test(title.trim());
+}
+
+// A redirected Reddit post's slug is a last resort, not the exact title.
+function redditSlugTitle(url) {
+  if (!isRedditURL(url)) return "";
+  const match = url.match(/\/comments\/[a-z0-9]+\/([^/?#]+)/i);
+  if (!match) return "";
+  try {
+    const title = decodeURIComponent(match[1]).replace(/_/g, " ").trim();
+    return title ? title[0].toUpperCase() + title.slice(1) : "";
+  } catch (_) {
+    return "";
+  }
+}
+
+function pageTitle(html, reddit = false) {
   // Inspect static metadata only. Never run scripts or load page assets.
   const head = html.slice(0, 131072)
     .replace(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
     .split(/<\/head\s*>|<body\b/i)[0];
+  let twitterTitle = "";
   for (const tag of head.match(/<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi) || []) {
     const attrs = Object.create(null);
     const pattern = /\s+([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
@@ -227,27 +282,40 @@ function pageTitle(html) {
     }
     if (/^og:title$/i.test(attrs.property || attrs.name)) {
       const title = cleanPageTitle(attrs.content || "");
-      if (title) return title;
+      if (title && (!reddit || !genericRedditTitle(title))) return title;
+    }
+    if (reddit && /^twitter:title$/i.test(attrs.property || attrs.name)) {
+      const title = cleanPageTitle(attrs.content || "");
+      if (title && !genericRedditTitle(title)) twitterTitle = title;
     }
   }
+  if (twitterTitle) return twitterTitle;
   const title = head.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i);
-  return title ? cleanPageTitle(title[1]) : "";
+  const cleaned = title ? cleanPageTitle(title[1]) : "";
+  return reddit && genericRedditTitle(cleaned) ? "" : cleaned;
 }
 
-async function suggestedURLTitle(url) {
+async function suggestedURLTitle(url, sharedTitle = "") {
   if (!CONFIG.fetchPageTitles || !/^https?:\/\/[^/?#\s]+/i.test(url) ||
       /^https?:\/\/[^/?#]*@/i.test(url)) return url;
+  const reddit = isRedditURL(url);
+  if (reddit && genericRedditTitle(sharedTitle)) sharedTitle = "";
+  let resolvedURL = url;
+  const fallback = () => reddit
+    ? sharedTitle || redditSlugTitle(resolvedURL) || redditSlugTitle(url) || url
+    : sharedTitle || url;
   try {
     const request = new Request(url.split("#")[0]);
     request.timeoutInterval = CONFIG.titleTimeout;
     request.headers = { Accept: "text/html, application/xhtml+xml", Range: "bytes=0-131071" };
     const html = await request.loadString();
-    const { statusCode, mimeType } = request.response;
+    const { statusCode, mimeType, url: responseURL } = request.response;
+    resolvedURL = responseURL || url;
     if (statusCode < 200 || statusCode >= 300 ||
-        (mimeType && !/^(text\/html|application\/xhtml\+xml)\b/i.test(mimeType))) return url;
-    return pageTitle(html) || url;
+        (mimeType && !/^(text\/html|application\/xhtml\+xml)\b/i.test(mimeType))) return fallback();
+    return pageTitle(html, reddit) || fallback();
   } catch (_) {
-    return url;
+    return fallback();
   }
 }
 
@@ -331,13 +399,18 @@ async function main() {
   );
 
   const files = args.fileURLs || [];
-  const urls = args.urls || [];
-  const texts = args.plainTexts || [];
+  let urls = args.urls || [];
+  let texts = args.plainTexts || [];
 
   // Avoid saving images twice when iOS supplies
   // both a file URL and an image representation.
   const images = files.length
     ? [] : (args.images || []);
+
+  const hadTypedURLs = urls.length > 0;
+  if (!files.length && !images.length) {
+    ({ urls, texts } = sharedLinkInputs(urls, texts));
+  }
 
   await debug(
     `4. Inputs received:\n` +
@@ -381,7 +454,10 @@ async function main() {
     defaultTitle = "Image";
 
   } else if (urls.length) {
-    defaultTitle = await suggestedURLTitle(urls[0]);
+    // If a plain-text share supplies a title as well, use it when fetching fails.
+    const sharedTitle = !hadTypedURLs || isRedditURL(urls[0])
+      ? (texts[0] || "").trim().split(/\r?\n/)[0].slice(0, 80) : "";
+    defaultTitle = await suggestedURLTitle(urls[0], sharedTitle);
 
   } else if (texts.length) {
     defaultTitle = texts[0]
